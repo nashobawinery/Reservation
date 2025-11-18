@@ -38,6 +38,23 @@ export const users = pgTable("users", {
 export type UpsertUser = typeof users.$inferInsert;
 export type User = typeof users.$inferSelect;
 
+// Site settings table for customizable header and branding
+export const siteSettings = pgTable("site_settings", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  headerTitle: text("header_title").notNull().default("Nashoba Valley Winery"),
+  headerSubtitle: text("header_subtitle").notNull().default("Experience the finest wines and dining"),
+  headerImageUrl: text("header_image_url"),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+export const insertSiteSettingsSchema = createInsertSchema(siteSettings).omit({
+  id: true,
+  updatedAt: true,
+});
+
+export type InsertSiteSettings = z.infer<typeof insertSiteSettingsSchema>;
+export type SiteSettings = typeof siteSettings.$inferSelect;
+
 // Locations table (physical locations that can host experiences)
 export const locations = pgTable("locations", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -82,7 +99,9 @@ export type LocationTable = typeof locationTables.$inferSelect;
 export const experiences = pgTable("experiences", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   name: text("name").notNull(),
-  description: text("description"),
+  description: text("description"), // Legacy field (kept for backward compatibility)
+  shortDescription: varchar("short_description", { length: 200 }),
+  longDescription: varchar("long_description", { length: 1000 }),
   location: text("location"), // Legacy location field (kept for backward compatibility)
   locationId: varchar("location_id").references(() => locations.id, { onDelete: 'set null' }), // Link to locations table
   imageUrl: text("image_url"),
@@ -102,6 +121,8 @@ export const insertExperienceSchema = createInsertSchema(experiences).omit({
   updatedAt: true,
 }).extend({
   price: z.string().optional().nullable(),
+  shortDescription: z.string().max(200).optional().nullable(),
+  longDescription: z.string().max(1000).optional().nullable(),
 });
 
 export type InsertExperience = z.infer<typeof insertExperienceSchema>;

@@ -8,6 +8,7 @@ import { isUnauthorizedError } from "@/lib/authUtils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogDescription } from "@/components/ui/dialog";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage, FormDescription } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -197,9 +198,9 @@ function ExperienceCard({ experience, onEdit }: { experience: Experience; onEdit
             )}
           </div>
         </div>
-        {experience.description && (
+        {(experience.shortDescription || experience.description) && (
           <p className="text-sm text-muted-foreground mb-3 line-clamp-2">
-            {experience.description}
+            {experience.shortDescription || experience.description}
           </p>
         )}
         {!experience.isExternal && (
@@ -223,19 +224,39 @@ function ExperienceCard({ experience, onEdit }: { experience: Experience; onEdit
             <Pencil className="w-3 h-3 mr-1" />
             Edit
           </Button>
-          <Button
-            variant="destructive"
-            size="sm"
-            onClick={() => deleteMutation.mutate(experience.id)}
-            disabled={deleteMutation.isPending}
-            data-testid={`button-delete-${experience.id}`}
-          >
-            {deleteMutation.isPending ? (
-              <Loader2 className="w-3 h-3 animate-spin" />
-            ) : (
-              <Trash2 className="w-3 h-3" />
-            )}
-          </Button>
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button
+                variant="destructive"
+                size="sm"
+                disabled={deleteMutation.isPending}
+                data-testid={`button-delete-${experience.id}`}
+              >
+                {deleteMutation.isPending ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : (
+                  <Trash2 className="w-3 h-3" />
+                )}
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Delete Experience?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  Are you sure you want to delete "{experience.name}"? This action cannot be undone and will also delete all associated time slots and reservations.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction
+                  onClick={() => deleteMutation.mutate(experience.id)}
+                  className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                >
+                  Delete
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
         </div>
       </CardContent>
     </Card>
@@ -252,7 +273,8 @@ function ExperienceForm({ experience, onSuccess }: { experience: Experience | nu
     resolver: zodResolver(insertExperienceSchema),
     defaultValues: experience ? {
       name: experience.name,
-      description: experience.description || "",
+      shortDescription: experience.shortDescription || "",
+      longDescription: experience.longDescription || "",
       imageUrl: experience.imageUrl || "",
       isExternal: experience.isExternal,
       externalUrl: experience.externalUrl || "",
@@ -262,7 +284,8 @@ function ExperienceForm({ experience, onSuccess }: { experience: Experience | nu
       isActive: experience.isActive,
     } : {
       name: "",
-      description: "",
+      shortDescription: "",
+      longDescription: "",
       imageUrl: "",
       isExternal: false,
       externalUrl: "",
@@ -353,17 +376,41 @@ function ExperienceForm({ experience, onSuccess }: { experience: Experience | nu
 
         <FormField
           control={form.control}
-          name="description"
+          name="shortDescription"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Description</FormLabel>
+              <FormLabel>Short Description</FormLabel>
               <FormControl>
                 <Textarea
+                  maxLength={200}
                   placeholder="A guided tour through our vineyard and production facilities..."
                   {...field}
-                  data-testid="input-description"
+                  data-testid="input-short-description"
+                  rows={2}
                 />
               </FormControl>
+              <FormDescription>Max 200 characters - shown on experience cards</FormDescription>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+
+        <FormField
+          control={form.control}
+          name="longDescription"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Long Description</FormLabel>
+              <FormControl>
+                <Textarea
+                  maxLength={1000}
+                  placeholder="Detailed description of the experience including what to expect, duration, pricing details, etc..."
+                  {...field}
+                  data-testid="input-long-description"
+                  rows={4}
+                />
+              </FormControl>
+              <FormDescription>Max 1000 characters - shown on booking page</FormDescription>
               <FormMessage />
             </FormItem>
           )}
