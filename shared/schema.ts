@@ -96,6 +96,9 @@ export const insertLocationTableSchema = createInsertSchema(locationTables).omit
   tableLabel: z.string().max(5).regex(/^[a-zA-Z0-9]+$/, "Table label must be alphanumeric"),
   minCapacity: z.number().min(1, "Minimum capacity must be at least 1"),
   maxCapacity: z.number().min(1, "Maximum capacity must be at least 1"),
+}).refine(data => data.maxCapacity >= data.minCapacity, {
+  message: "Maximum capacity must be greater than or equal to minimum capacity",
+  path: ["maxCapacity"],
 });
 
 export type InsertLocationTable = z.infer<typeof insertLocationTableSchema>;

@@ -428,39 +428,59 @@ function TableForm({
           <FormField
             control={form.control}
             name="combinableWith"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Combinable With (Optional)</FormLabel>
-                <FormDescription className="mb-3">
-                  Select tables that can be combined with this one for larger parties
-                </FormDescription>
-                <div className="space-y-2">
-                  {availableTablesForCombination.map((otherTable) => (
-                    <div key={otherTable.id} className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        id={`combine-${otherTable.id}`}
-                        checked={field.value?.includes(otherTable.id) || false}
-                        onChange={(e) => {
-                          const currentValue = field.value || [];
-                          if (e.target.checked) {
-                            field.onChange([...currentValue, otherTable.id]);
-                          } else {
-                            field.onChange(currentValue.filter(id => id !== otherTable.id));
-                          }
-                        }}
-                        className="rounded border-input"
-                        data-testid={`checkbox-combine-${otherTable.id}`}
-                      />
-                      <label htmlFor={`combine-${otherTable.id}`} className="text-sm">
-                        Table {otherTable.tableLabel} ({otherTable.minCapacity}-{otherTable.maxCapacity} people)
-                      </label>
+            render={({ field }) => {
+              const selectedTables = availableTablesForCombination.filter(t => 
+                field.value?.includes(t.id)
+              );
+              const minCapacity = form.watch("minCapacity") || 0;
+              const maxCapacity = form.watch("maxCapacity") || 0;
+              const combinedMinCapacity = selectedTables.length > 0
+                ? minCapacity + selectedTables.reduce((sum, t) => sum + t.minCapacity, 0)
+                : null;
+              const combinedMaxCapacity = selectedTables.length > 0
+                ? maxCapacity + selectedTables.reduce((sum, t) => sum + t.maxCapacity, 0)
+                : null;
+
+              return (
+                <FormItem>
+                  <FormLabel>Combinable With (Optional)</FormLabel>
+                  <FormDescription className="mb-3">
+                    Select tables that can be combined with this one for larger parties
+                  </FormDescription>
+                  <div className="space-y-2">
+                    {availableTablesForCombination.map((otherTable) => (
+                      <div key={otherTable.id} className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          id={`combine-${otherTable.id}`}
+                          checked={field.value?.includes(otherTable.id) || false}
+                          onChange={(e) => {
+                            const currentValue = field.value || [];
+                            if (e.target.checked) {
+                              field.onChange([...currentValue, otherTable.id]);
+                            } else {
+                              field.onChange(currentValue.filter(id => id !== otherTable.id));
+                            }
+                          }}
+                          className="rounded border-input"
+                          data-testid={`checkbox-combine-${otherTable.id}`}
+                        />
+                        <label htmlFor={`combine-${otherTable.id}`} className="text-sm">
+                          Table {otherTable.tableLabel} ({otherTable.minCapacity}-{otherTable.maxCapacity} people)
+                        </label>
+                      </div>
+                    ))}
+                  </div>
+                  {combinedMinCapacity && combinedMaxCapacity && (
+                    <div className="mt-3 p-3 bg-muted rounded-md text-sm">
+                      <span className="font-medium">Combined capacity:</span>{" "}
+                      {combinedMinCapacity}-{combinedMaxCapacity} people
                     </div>
-                  ))}
-                </div>
-                <FormMessage />
-              </FormItem>
-            )}
+                  )}
+                  <FormMessage />
+                </FormItem>
+              );
+            }}
           />
         )}
 

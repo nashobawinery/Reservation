@@ -183,6 +183,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post("/api/location-tables", isAuthenticated, async (req, res) => {
     try {
       const validated = insertLocationTableSchema.parse(req.body);
+      
+      // Validate combinableWith IDs if provided
+      if (validated.combinableWith && validated.combinableWith.length > 0) {
+        const locationTables = await storage.getLocationTablesByLocation(validated.locationId);
+        const validIds = new Set(locationTables.map(t => t.id));
+        validated.combinableWith = validated.combinableWith.filter(id => validIds.has(id));
+      }
+      
       const table = await storage.createLocationTable(validated);
       res.json(table);
     } catch (error: any) {
@@ -193,6 +201,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.patch("/api/location-tables/:id", isAuthenticated, async (req, res) => {
     try {
       const validated = insertLocationTableSchema.partial().parse(req.body);
+      
+      // Validate combinableWith IDs if provided
+      if (validated.combinableWith) {
+        // Fetch the current table to get its locationId
+        const allTables = await storage.getAllLocationTables();
+        const currentTable = allTables.find(t => t.id === req.params.id);
+        
+        if (currentTable) {
+          const locationId = validated.locationId || currentTable.locationId;
+          const locationTables = await storage.getLocationTablesByLocation(locationId);
+          const validIds = new Set(locationTables.map(t => t.id).filter(id => id !== req.params.id));
+          validated.combinableWith = validated.combinableWith.filter(id => validIds.has(id));
+        }
+      }
+      
       const table = await storage.updateLocationTable(req.params.id, validated);
       if (!table) {
         return res.status(404).json({ message: "Table not found" });
