@@ -326,7 +326,8 @@ function ExperienceForm({ experience, onSuccess }: { experience: Experience | nu
         if (primaryImageURL !== null) imageData.primaryImageURL = primaryImageURL || "";
         if (secondaryImageURL !== null) imageData.secondaryImageURL = secondaryImageURL || "";
         
-        await apiRequest("PUT", `/api/experiences/${savedExperience.id}/images`, imageData);
+        const response = await apiRequest("PUT", `/api/experiences/${savedExperience.id}/images`, imageData);
+        savedExperience = await response.json();
       }
 
       return savedExperience;
@@ -344,6 +345,10 @@ function ExperienceForm({ experience, onSuccess }: { experience: Experience | nu
           console.error("Error creating time slots:", error);
         }
       }
+      
+      // Reset image upload states
+      setPrimaryImageURL(null);
+      setSecondaryImageURL(null);
       
       queryClient.invalidateQueries({ queryKey: ["/api/experiences"] });
       toast({
@@ -451,7 +456,59 @@ function ExperienceForm({ experience, onSuccess }: { experience: Experience | nu
             <div className="flex items-start gap-3">
               <div className="flex-1">
                 <label className="text-sm font-medium mb-2 block">Primary Image</label>
-                {experience?.primaryImageKey ? (
+                {uploadingPrimary ? (
+                  <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    Uploading...
+                  </div>
+                ) : primaryImageURL !== null ? (
+                  primaryImageURL ? (
+                    <div className="flex items-center gap-2">
+                      <img 
+                        src={primaryImageURL} 
+                        alt="Primary (new upload)" 
+                        className="w-20 h-20 object-cover rounded-md border"
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setPrimaryImageURL(null)}
+                      >
+                        <X className="w-3 h-3" />
+                      </Button>
+                    </div>
+                  ) : (
+                    <ObjectUploader
+                      maxNumberOfFiles={1}
+                      maxFileSize={10485760}
+                      onGetUploadParameters={async () => {
+                        const response = await apiRequest("POST", "/api/objects/upload", {});
+                        const data = await response.json();
+                        return { method: "PUT" as const, url: data.uploadURL };
+                      }}
+                      onComplete={(result: UploadResult<Record<string, unknown>, Record<string, unknown>>) => {
+                        setUploadingPrimary(false);
+                        if (result.successful && result.successful.length > 0) {
+                          const uploadedFile = result.successful[0];
+                          console.log("Upload result:", uploadedFile);
+                          if (uploadedFile.uploadURL) {
+                            setPrimaryImageURL(uploadedFile.uploadURL);
+                            toast({
+                              title: "Image Uploaded",
+                              description: "Primary image uploaded successfully. Save to confirm.",
+                            });
+                          }
+                        }
+                      }}
+                      variant="outline"
+                      size="sm"
+                    >
+                      <Upload className="w-3 h-3 mr-2" />
+                      Upload Primary
+                    </ObjectUploader>
+                  )
+                ) : experience?.primaryImageKey ? (
                   <div className="flex items-center gap-2">
                     <img 
                       src={experience.primaryImageKey} 
@@ -463,34 +520,13 @@ function ExperienceForm({ experience, onSuccess }: { experience: Experience | nu
                       variant="destructive"
                       size="sm"
                       onClick={() => {
-                        setPrimaryImageURL(null);
+                        setPrimaryImageURL("");
                         toast({
                           title: "Image will be removed",
                           description: "Save the form to confirm deletion",
                         });
                       }}
                       data-testid="button-delete-primary-image"
-                    >
-                      <X className="w-3 h-3" />
-                    </Button>
-                  </div>
-                ) : uploadingPrimary ? (
-                  <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    Uploading...
-                  </div>
-                ) : primaryImageURL ? (
-                  <div className="flex items-center gap-2">
-                    <img 
-                      src={primaryImageURL} 
-                      alt="Primary" 
-                      className="w-20 h-20 object-cover rounded-md border"
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setPrimaryImageURL(null)}
                     >
                       <X className="w-3 h-3" />
                     </Button>
@@ -507,14 +543,13 @@ function ExperienceForm({ experience, onSuccess }: { experience: Experience | nu
                     onComplete={(result: UploadResult<Record<string, unknown>, Record<string, unknown>>) => {
                       setUploadingPrimary(false);
                       if (result.successful && result.successful.length > 0) {
-                        // The uploadURL is the signed URL used for upload, we need to send it to server to normalize
                         const uploadedFile = result.successful[0];
                         console.log("Upload result:", uploadedFile);
                         if (uploadedFile.uploadURL) {
                           setPrimaryImageURL(uploadedFile.uploadURL);
                           toast({
                             title: "Image Uploaded",
-                            description: "Primary image uploaded successfully",
+                            description: "Primary image uploaded successfully. Save to confirm.",
                           });
                         }
                       }
@@ -532,7 +567,55 @@ function ExperienceForm({ experience, onSuccess }: { experience: Experience | nu
             <div className="flex items-start gap-3">
               <div className="flex-1">
                 <label className="text-sm font-medium mb-2 block">Secondary Image</label>
-                {experience?.secondaryImageKey ? (
+                {uploadingSecondary ? (
+                  <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    Uploading...
+                  </div>
+                ) : secondaryImageURL !== null ? (
+                  secondaryImageURL ? (
+                    <div className="flex items-center gap-2">
+                      <img 
+                        src={secondaryImageURL} 
+                        alt="Secondary (new upload)" 
+                        className="w-20 h-20 object-cover rounded-md border"
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setSecondaryImageURL(null)}
+                      >
+                        <X className="w-3 h-3" />
+                      </Button>
+                    </div>
+                  ) : (
+                    <ObjectUploader
+                      maxNumberOfFiles={1}
+                      maxFileSize={10485760}
+                      onGetUploadParameters={async () => {
+                        const response = await apiRequest("POST", "/api/objects/upload", {});
+                        const data = await response.json();
+                        return { method: "PUT" as const, url: data.uploadURL };
+                      }}
+                      onComplete={(result: UploadResult<Record<string, unknown>, Record<string, unknown>>) => {
+                        setUploadingSecondary(false);
+                        if (result.successful && result.successful.length > 0 && result.successful[0].uploadURL) {
+                          setSecondaryImageURL(result.successful[0].uploadURL);
+                          toast({
+                            title: "Image Uploaded",
+                            description: "Secondary image uploaded successfully. Save to confirm.",
+                          });
+                        }
+                      }}
+                      variant="outline"
+                      size="sm"
+                    >
+                      <Upload className="w-3 h-3 mr-2" />
+                      Upload Secondary
+                    </ObjectUploader>
+                  )
+                ) : experience?.secondaryImageKey ? (
                   <div className="flex items-center gap-2">
                     <img 
                       src={experience.secondaryImageKey} 
@@ -544,34 +627,13 @@ function ExperienceForm({ experience, onSuccess }: { experience: Experience | nu
                       variant="destructive"
                       size="sm"
                       onClick={() => {
-                        setSecondaryImageURL(null);
+                        setSecondaryImageURL("");
                         toast({
                           title: "Image will be removed",
                           description: "Save the form to confirm deletion",
                         });
                       }}
                       data-testid="button-delete-secondary-image"
-                    >
-                      <X className="w-3 h-3" />
-                    </Button>
-                  </div>
-                ) : uploadingSecondary ? (
-                  <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    Uploading...
-                  </div>
-                ) : secondaryImageURL ? (
-                  <div className="flex items-center gap-2">
-                    <img 
-                      src={secondaryImageURL} 
-                      alt="Secondary" 
-                      className="w-20 h-20 object-cover rounded-md border"
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setSecondaryImageURL(null)}
                     >
                       <X className="w-3 h-3" />
                     </Button>
@@ -591,7 +653,7 @@ function ExperienceForm({ experience, onSuccess }: { experience: Experience | nu
                         setSecondaryImageURL(result.successful[0].uploadURL);
                         toast({
                           title: "Image Uploaded",
-                          description: "Secondary image uploaded successfully",
+                          description: "Secondary image uploaded successfully. Save to confirm.",
                         });
                       }
                     }}
