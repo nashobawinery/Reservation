@@ -76,6 +76,7 @@ Preferred communication style: Simple, everyday language.
   - shortDescription (200 chars) and longDescription (1000 chars) fields
   - primaryImageKey and secondaryImageKey for uploaded images
   - showPrice boolean flag to control price visibility on public pages
+  - advanceBookingDays integer field to restrict how far in advance tickets can be purchased (null = no limit)
   - imageUrl for fallback/external image URLs
 - `reservations`: Customer bookings with status tracking
 - `timeSlots`: Available time slots for ticketed experiences

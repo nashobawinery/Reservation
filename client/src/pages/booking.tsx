@@ -66,10 +66,7 @@ export default function Booking() {
       if (selectedDate && timeSlots) {
         setLoadingAvailability(true);
         const dayOfWeek = selectedDate.getDay();
-        console.log("Selected date:", selectedDate, "Day of week:", dayOfWeek);
-        console.log("All time slots:", timeSlots);
         const slotsForDay = timeSlots.filter(slot => slot.dayOfWeek === dayOfWeek);
-        console.log("Slots for selected day:", slotsForDay);
         
         // Fetch availability for each slot
         const slotsWithAvailability = await Promise.all(
@@ -79,7 +76,6 @@ export default function Booking() {
                 `/api/timeslots/${slot.id}/availability?date=${format(selectedDate, "yyyy-MM-dd")}`
               );
               const availability = await response.json();
-              console.log("Availability for slot", slot.id, ":", availability);
               return { ...slot, available: availability.available, booked: availability.booked };
             } catch (error) {
               console.error("Error fetching availability:", error);
@@ -88,7 +84,6 @@ export default function Booking() {
           })
         );
         
-        console.log("Slots with availability:", slotsWithAvailability);
         setAvailableSlotsForDay(slotsWithAvailability);
         setLoadingAvailability(false);
         
@@ -96,8 +91,6 @@ export default function Booking() {
         if (!slotsForDay.some(slot => slot.id === selectedTimeSlotId)) {
           setSelectedTimeSlotId(undefined);
         }
-      } else {
-        console.log("Missing data - selectedDate:", selectedDate, "timeSlots:", timeSlots);
       }
     };
     
