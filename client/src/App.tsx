@@ -12,6 +12,7 @@ import Checkout from "@/pages/checkout";
 import Confirmation from "@/pages/confirmation";
 import AdminHome from "@/pages/admin-home";
 import AdminExperiences from "@/pages/admin-experiences";
+import AdminCalendar from "@/pages/admin-calendar";
 import AdminReservations from "@/pages/admin-reservations";
 import NotFound from "@/pages/not-found";
 
@@ -56,6 +57,9 @@ function AppContent() {
         </Route>
         <Route path="/admin/experiences">
           <AdminLayout><AdminExperiences /></AdminLayout>
+        </Route>
+        <Route path="/admin/calendar">
+          <AdminLayout><AdminCalendar /></AdminLayout>
         </Route>
         <Route path="/admin/reservations">
           <AdminLayout><AdminReservations /></AdminLayout>
