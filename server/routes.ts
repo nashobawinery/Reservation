@@ -62,6 +62,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Get time slot availability for a specific date
+  app.get("/api/timeslots/:id/availability", async (req, res) => {
+    try {
+      const { date } = req.query;
+      if (!date) {
+        return res.status(400).json({ message: "Date parameter is required" });
+      }
+      // Use date string directly to avoid timezone issues
+      const availability = await storage.getTimeSlotAvailability(req.params.id, date as string);
+      res.json(availability);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch availability: " + error.message });
+    }
+  });
+
   // Protected experience management routes (admin only)
   app.post("/api/experiences", isAuthenticated, async (req, res) => {
     try {
@@ -145,6 +160,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
         if (!validated.reservationTime) {
           return res.status(400).json({ message: "Reservation time is required for ticketed events" });
+        }
+        if (!validated.timeSlotId) {
+          return res.status(400).json({ message: "Time slot is required for ticketed events" });
+        }
+
+        // Check capacity for ticketed events (use string directly to avoid timezone issues)
+        const availability = await storage.getTimeSlotAvailability(validated.timeSlotId, validated.reservationDate);
+        
+        if (availability.available < validated.ticketQuantity) {
+          return res.status(400).json({ 
+            message: `Only ${availability.available} tickets available for this time slot. Requested: ${validated.ticketQuantity}`,
+            available: availability.available,
+            requested: validated.ticketQuantity
+          });
         }
       } else {
         // Table reservation

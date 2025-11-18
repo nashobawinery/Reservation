@@ -28,13 +28,16 @@ const bookingFormSchema = z.object({
 
 type BookingFormValues = z.infer<typeof bookingFormSchema>;
 
+type TimeSlotWithAvailability = TimeSlot & { available?: number; booked?: number };
+
 export default function Booking() {
   const { id } = useParams();
   const [, navigate] = useLocation();
   const { toast } = useToast();
   const [selectedDate, setSelectedDate] = useState<Date>();
-  const [selectedTime, setSelectedTime] = useState<string>();
-  const [availableTimeSlots, setAvailableTimeSlots] = useState<string[]>([]);
+  const [selectedTimeSlotId, setSelectedTimeSlotId] = useState<string>();
+  const [availableSlotsForDay, setAvailableSlotsForDay] = useState<TimeSlotWithAvailability[]>([]);
+  const [loadingAvailability, setLoadingAvailability] = useState(false);
 
   const { data: experience, isLoading: experienceLoading } = useQuery<Experience>({
     queryKey: ["/api/experiences", id],
@@ -57,20 +60,42 @@ export default function Booking() {
     },
   });
 
-  // Update available time slots when date changes
+  // Fetch availability when date changes
   useEffect(() => {
-    if (selectedDate && timeSlots) {
-      const dayOfWeek = selectedDate.getDay();
-      const availableSlots = timeSlots
-        .filter(slot => slot.dayOfWeek === dayOfWeek)
-        .map(slot => slot.time)
-        .sort();
-      setAvailableTimeSlots(availableSlots);
-      if (availableSlots.length > 0 && !availableSlots.includes(selectedTime || "")) {
-        setSelectedTime(undefined);
+    const fetchAvailability = async () => {
+      if (selectedDate && timeSlots) {
+        setLoadingAvailability(true);
+        const dayOfWeek = selectedDate.getDay();
+        const slotsForDay = timeSlots.filter(slot => slot.dayOfWeek === dayOfWeek);
+        
+        // Fetch availability for each slot
+        const slotsWithAvailability = await Promise.all(
+          slotsForDay.map(async (slot) => {
+            try {
+              const response = await fetch(
+                `/api/timeslots/${slot.id}/availability?date=${format(selectedDate, "yyyy-MM-dd")}`
+              );
+              const availability = await response.json();
+              return { ...slot, available: availability.available, booked: availability.booked };
+            } catch (error) {
+              console.error("Error fetching availability:", error);
+              return slot;
+            }
+          })
+        );
+        
+        setAvailableSlotsForDay(slotsWithAvailability);
+        setLoadingAvailability(false);
+        
+        // Reset selected time slot if it's not available on this day
+        if (!slotsForDay.some(slot => slot.id === selectedTimeSlotId)) {
+          setSelectedTimeSlotId(undefined);
+        }
       }
-    }
-  }, [selectedDate, timeSlots, selectedTime]);
+    };
+    
+    fetchAvailability();
+  }, [selectedDate, timeSlots, selectedTimeSlotId]);
 
   const createReservationMutation = useMutation({
     mutationFn: async (data: BookingFormValues) => {
@@ -78,13 +103,16 @@ export default function Booking() {
         throw new Error("Missing required data");
       }
 
+      const selectedSlot = availableSlotsForDay.find(slot => slot.id === selectedTimeSlotId);
+
       const reservationData = {
         experienceId: experience.id,
         customerName: data.customerName,
         customerEmail: data.customerEmail,
         customerPhone: data.customerPhone || null,
         reservationDate: format(selectedDate, "yyyy-MM-dd"),
-        reservationTime: selectedTime || null,
+        reservationTime: selectedSlot?.time || null,
+        timeSlotId: selectedTimeSlotId || null,
         partySize: experience.reservationType === 'table' ? data.partySize : null,
         ticketQuantity: experience.reservationType === 'ticketed' ? data.ticketQuantity : null,
         totalAmount: experience.reservationType === 'ticketed' && experience.price
@@ -110,10 +138,46 @@ export default function Booking() {
         navigate(`/confirmation/${reservation.id}`);
       }
     },
-    onError: (error: Error) => {
+    onError: async (error: any) => {
+      // Parse error message - apiRequest returns "statusCode: jsonBody" format
+      let errorData: any = {};
+      let errorMessage = error.message || "Failed to create reservation";
+      
+      try {
+        // Try to extract JSON from error message (format: "400: {json}")
+        const jsonMatch = error.message?.match(/\d+:\s*({.+})/);
+        if (jsonMatch) {
+          errorData = JSON.parse(jsonMatch[1]);
+          errorMessage = errorData.message || errorMessage;
+        }
+      } catch (e) {
+        // If JSON parsing fails, use the original error message
+      }
+      
+      // If capacity error, re-fetch availability to show updated numbers
+      if (errorMessage.includes('available') && selectedDate && selectedTimeSlotId) {
+        try {
+          const response = await fetch(
+            `/api/timeslots/${selectedTimeSlotId}/availability?date=${format(selectedDate, "yyyy-MM-dd")}`
+          );
+          const availability = await response.json();
+          
+          // Update the availability in state
+          setAvailableSlotsForDay(prev =>
+            prev.map(slot =>
+              slot.id === selectedTimeSlotId
+                ? { ...slot, available: availability.available, booked: availability.booked }
+                : slot
+            )
+          );
+        } catch (e) {
+          console.error("Error refreshing availability:", e);
+        }
+      }
+      
       toast({
         title: "Reservation Failed",
-        description: error.message,
+        description: errorMessage,
         variant: "destructive",
       });
     },
@@ -129,7 +193,7 @@ export default function Booking() {
       return;
     }
 
-    if (experience?.reservationType === 'ticketed' && !selectedTime) {
+    if (experience?.reservationType === 'ticketed' && !selectedTimeSlotId) {
       toast({
         title: "Please select a time",
         description: "A time slot is required for ticketed events",
@@ -224,15 +288,31 @@ export default function Booking() {
               {isTicketed && selectedDate && (
                 <div className="space-y-2">
                   <FormLabel>Time Slot</FormLabel>
-                  {availableTimeSlots.length > 0 ? (
-                    <Select value={selectedTime} onValueChange={setSelectedTime}>
+                  {loadingAvailability ? (
+                    <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Checking availability...
+                    </div>
+                  ) : availableSlotsForDay.length > 0 ? (
+                    <Select value={selectedTimeSlotId} onValueChange={setSelectedTimeSlotId}>
                       <SelectTrigger data-testid="select-time">
                         <SelectValue placeholder="Select a time" />
                       </SelectTrigger>
                       <SelectContent>
-                        {availableTimeSlots.map((time) => (
-                          <SelectItem key={time} value={time}>
-                            {time}
+                        {availableSlotsForDay.map((slot) => (
+                          <SelectItem 
+                            key={slot.id} 
+                            value={slot.id}
+                            disabled={slot.available === 0}
+                          >
+                            <div className="flex items-center justify-between w-full gap-4">
+                              <span>{slot.time}</span>
+                              <span className={`text-xs ${slot.available === 0 ? 'text-destructive' : slot.available && slot.available < 5 ? 'text-amber-600' : 'text-muted-foreground'}`}>
+                                {slot.available !== undefined ? (
+                                  slot.available === 0 ? 'Sold Out' : `${slot.available} available`
+                                ) : ''}
+                              </span>
+                            </div>
                           </SelectItem>
                         ))}
                       </SelectContent>

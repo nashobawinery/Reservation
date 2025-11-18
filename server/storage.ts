@@ -13,7 +13,7 @@ import {
   type InsertReservation,
 } from "@shared/schema";
 import { db } from "./db";
-import { eq, and, desc, sql, count } from "drizzle-orm";
+import { eq, and, desc, sql, count, inArray } from "drizzle-orm";
 
 export interface IStorage {
   // User operations (required for Replit Auth)
@@ -29,6 +29,8 @@ export interface IStorage {
   
   // Time slot operations
   getTimeSlotsByExperience(experienceId: string): Promise<TimeSlot[]>;
+  getTimeSlot(id: string): Promise<TimeSlot | undefined>;
+  getTimeSlotAvailability(timeSlotId: string, dateStr: string): Promise<{ capacity: number; booked: number; available: number }>;
   createTimeSlot(timeSlot: InsertTimeSlot): Promise<TimeSlot>;
   createMultipleTimeSlots(timeSlots: InsertTimeSlot[]): Promise<TimeSlot[]>;
   
@@ -99,6 +101,41 @@ export class DatabaseStorage implements IStorage {
       .from(timeSlots)
       .where(eq(timeSlots.experienceId, experienceId))
       .orderBy(timeSlots.dayOfWeek, timeSlots.time);
+  }
+
+  async getTimeSlot(id: string): Promise<TimeSlot | undefined> {
+    const [timeSlot] = await db.select().from(timeSlots).where(eq(timeSlots.id, id));
+    return timeSlot;
+  }
+
+  async getTimeSlotAvailability(timeSlotId: string, dateStr: string): Promise<{ capacity: number; booked: number; available: number }> {
+    const timeSlot = await this.getTimeSlot(timeSlotId);
+    if (!timeSlot) {
+      return { capacity: 0, booked: 0, available: 0 };
+    }
+
+    // Use date string directly to avoid timezone issues
+    const result = await db
+      .select({ 
+        totalTickets: sql<number>`COALESCE(SUM(${reservations.ticketQuantity}), 0)` 
+      })
+      .from(reservations)
+      .where(
+        and(
+          eq(reservations.timeSlotId, timeSlotId),
+          sql`DATE(${reservations.reservationDate}) = ${dateStr}`,
+          inArray(reservations.status, ['pending', 'confirmed']) // count both pending and confirmed
+        )
+      );
+
+    const booked = Number(result[0]?.totalTickets || 0);
+    const available = Math.max(0, timeSlot.capacity - booked);
+
+    return {
+      capacity: timeSlot.capacity,
+      booked,
+      available,
+    };
   }
 
   async createTimeSlot(timeSlotData: InsertTimeSlot): Promise<TimeSlot> {

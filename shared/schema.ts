@@ -87,6 +87,7 @@ export type TimeSlot = typeof timeSlots.$inferSelect;
 export const reservations = pgTable("reservations", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   experienceId: varchar("experience_id").notNull().references(() => experiences.id, { onDelete: 'cascade' }),
+  timeSlotId: varchar("time_slot_id").references(() => timeSlots.id, { onDelete: 'set null' }), // for ticketed events
   customerName: text("customer_name").notNull(),
   customerEmail: text("customer_email").notNull(),
   customerPhone: text("customer_phone"),
