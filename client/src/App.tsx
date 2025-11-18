@@ -3,16 +3,69 @@ import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
+import { AppSidebar } from "@/components/app-sidebar";
+import { AuthGuard } from "@/components/auth-guard";
+import Landing from "@/pages/landing";
+import Booking from "@/pages/booking";
+import Checkout from "@/pages/checkout";
+import Confirmation from "@/pages/confirmation";
+import AdminHome from "@/pages/admin-home";
+import AdminExperiences from "@/pages/admin-experiences";
+import AdminReservations from "@/pages/admin-reservations";
 import NotFound from "@/pages/not-found";
 
-function Router() {
+function AdminLayout({ children }: { children: React.ReactNode }) {
+  const sidebarStyle = {
+    "--sidebar-width": "16rem",
+    "--sidebar-width-icon": "3rem",
+  };
+
   return (
-    <Switch>
-      {/* Add pages below */}
-      {/* <Route path="/" component={Home}/> */}
-      {/* Fallback to 404 */}
-      <Route component={NotFound} />
-    </Switch>
+    <AuthGuard>
+      <SidebarProvider style={sidebarStyle as React.CSSProperties}>
+        <div className="flex h-screen w-full">
+          <AppSidebar />
+          <div className="flex flex-col flex-1 overflow-hidden">
+            <header className="flex items-center justify-between p-4 border-b">
+              <SidebarTrigger data-testid="button-sidebar-toggle" />
+            </header>
+            <main className="flex-1 overflow-auto p-8">
+              {children}
+            </main>
+          </div>
+        </div>
+      </SidebarProvider>
+    </AuthGuard>
+  );
+}
+
+function AppContent() {
+  return (
+    <>
+      <Switch>
+        {/* Public routes */}
+        <Route path="/" component={Landing} />
+        <Route path="/book/:id" component={Booking} />
+        <Route path="/checkout/:id" component={Checkout} />
+        <Route path="/confirmation/:id" component={Confirmation} />
+        
+        {/* Admin routes with layout */}
+        <Route path="/admin">
+          <AdminLayout><AdminHome /></AdminLayout>
+        </Route>
+        <Route path="/admin/experiences">
+          <AdminLayout><AdminExperiences /></AdminLayout>
+        </Route>
+        <Route path="/admin/reservations">
+          <AdminLayout><AdminReservations /></AdminLayout>
+        </Route>
+        
+        {/* 404 */}
+        <Route component={NotFound} />
+      </Switch>
+      <Toaster />
+    </>
   );
 }
 
@@ -20,8 +73,7 @@ function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
-        <Toaster />
-        <Router />
+        <AppContent />
       </TooltipProvider>
     </QueryClientProvider>
   );

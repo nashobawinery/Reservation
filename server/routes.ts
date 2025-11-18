@@ -1,13 +1,292 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
+import Stripe from "stripe";
 import { storage } from "./storage";
+import { setupAuth, isAuthenticated } from "./replitAuth";
+import { insertExperienceSchema, insertReservationSchema } from "@shared/schema";
+
+let stripe: Stripe | null = null;
+
+if (process.env.STRIPE_SECRET_KEY) {
+  stripe = new Stripe(process.env.STRIPE_SECRET_KEY, {
+    apiVersion: "2024-11-20.acacia",
+  });
+} else {
+  console.warn('WARNING: STRIPE_SECRET_KEY not set. Payment functionality will be disabled.');
+}
 
 export async function registerRoutes(app: Express): Promise<Server> {
-  // put application routes here
-  // prefix all routes with /api
+  // Auth middleware
+  await setupAuth(app);
 
-  // use storage to perform CRUD operations on the storage interface
-  // e.g. storage.insertUser(user) or storage.getUserByUsername(username)
+  // Auth routes
+  app.get('/api/auth/user', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const user = await storage.getUser(userId);
+      res.json(user);
+    } catch (error) {
+      console.error("Error fetching user:", error);
+      res.status(500).json({ message: "Failed to fetch user" });
+    }
+  });
+
+  // Public experience routes
+  app.get("/api/experiences", async (req, res) => {
+    try {
+      const experiences = await storage.getExperiences();
+      res.json(experiences);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch experiences: " + error.message });
+    }
+  });
+
+  app.get("/api/experiences/:id", async (req, res) => {
+    try {
+      const experience = await storage.getExperience(req.params.id);
+      if (!experience) {
+        return res.status(404).json({ message: "Experience not found" });
+      }
+      res.json(experience);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch experience: " + error.message });
+    }
+  });
+
+  app.get("/api/experiences/:id/timeslots", async (req, res) => {
+    try {
+      const timeSlots = await storage.getTimeSlotsByExperience(req.params.id);
+      res.json(timeSlots);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch time slots: " + error.message });
+    }
+  });
+
+  // Protected experience management routes (admin only)
+  app.post("/api/experiences", isAuthenticated, async (req, res) => {
+    try {
+      const validated = insertExperienceSchema.parse(req.body);
+      const experience = await storage.createExperience(validated);
+      res.status(201).json(experience);
+    } catch (error: any) {
+      res.status(400).json({ message: "Failed to create experience: " + error.message });
+    }
+  });
+
+  app.put("/api/experiences/:id", isAuthenticated, async (req, res) => {
+    try {
+      const validated = insertExperienceSchema.partial().parse(req.body);
+      const experience = await storage.updateExperience(req.params.id, validated);
+      if (!experience) {
+        return res.status(404).json({ message: "Experience not found" });
+      }
+      res.json(experience);
+    } catch (error: any) {
+      res.status(400).json({ message: "Failed to update experience: " + error.message });
+    }
+  });
+
+  app.delete("/api/experiences/:id", isAuthenticated, async (req, res) => {
+    try {
+      await storage.deleteExperience(req.params.id);
+      res.status(204).send();
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to delete experience: " + error.message });
+    }
+  });
+
+  // Time slot management
+  app.post("/api/experiences/:id/timeslots", isAuthenticated, async (req, res) => {
+    try {
+      const { days, times, capacity } = req.body;
+      
+      if (!Array.isArray(days) || !Array.isArray(times) || !capacity) {
+        return res.status(400).json({ message: "Invalid time slot data" });
+      }
+
+      const timeSlots = [];
+      for (const day of days) {
+        for (const time of times) {
+          timeSlots.push({
+            experienceId: req.params.id,
+            dayOfWeek: day,
+            time,
+            capacity,
+          });
+        }
+      }
+
+      const created = await storage.createMultipleTimeSlots(timeSlots);
+      res.status(201).json(created);
+    } catch (error: any) {
+      res.status(400).json({ message: "Failed to create time slots: " + error.message });
+    }
+  });
+
+  // Public reservation routes
+  app.post("/api/reservations", async (req, res) => {
+    try {
+      const validated = insertReservationSchema.parse(req.body);
+      
+      // Validate reservation date is always required
+      if (!validated.reservationDate) {
+        return res.status(400).json({ message: "Reservation date is required" });
+      }
+      
+      // Validate required fields based on reservation type
+      const hasPayment = validated.totalAmount && parseFloat(validated.totalAmount) > 0;
+      const hasTickets = validated.ticketQuantity != null && validated.ticketQuantity > 0;
+      const hasPartySize = validated.partySize != null && validated.partySize > 0;
+      
+      if (hasPayment || hasTickets) {
+        // Ticketed event
+        if (!hasTickets) {
+          return res.status(400).json({ message: "Ticket quantity is required for ticketed events" });
+        }
+        if (!validated.reservationTime) {
+          return res.status(400).json({ message: "Reservation time is required for ticketed events" });
+        }
+      } else {
+        // Table reservation
+        if (!hasPartySize) {
+          return res.status(400).json({ message: "Party size is required for table reservations" });
+        }
+      }
+      
+      // Auto-confirm table reservations (no payment required)
+      // Ticketed events stay pending until payment confirmed
+      const status = hasPayment ? 'pending' : 'confirmed';
+      
+      const reservation = await storage.createReservation({
+        ...validated,
+        status,
+      });
+      res.status(201).json(reservation);
+    } catch (error: any) {
+      res.status(400).json({ message: "Failed to create reservation: " + error.message });
+    }
+  });
+
+  app.get("/api/reservations/:id", async (req, res) => {
+    try {
+      const reservation = await storage.getReservation(req.params.id);
+      if (!reservation) {
+        return res.status(404).json({ message: "Reservation not found" });
+      }
+      res.json(reservation);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch reservation: " + error.message });
+    }
+  });
+
+  // Protected reservation management routes (admin only)
+  app.get("/api/reservations", isAuthenticated, async (req, res) => {
+    try {
+      const reservations = await storage.getReservations();
+      res.json(reservations);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch reservations: " + error.message });
+    }
+  });
+
+  app.put("/api/reservations/:id", isAuthenticated, async (req, res) => {
+    try {
+      const validated = insertReservationSchema.partial().parse(req.body);
+      const reservation = await storage.updateReservation(req.params.id, validated);
+      if (!reservation) {
+        return res.status(404).json({ message: "Reservation not found" });
+      }
+      res.json(reservation);
+    } catch (error: any) {
+      res.status(400).json({ message: "Failed to update reservation: " + error.message });
+    }
+  });
+
+  // Stripe payment route for one-time payments
+  app.post("/api/create-payment-intent", async (req, res) => {
+    if (!stripe) {
+      return res.status(503).json({ message: "Payment processing is not configured. Please contact support." });
+    }
+    
+    try {
+      const { amount, reservationId } = req.body;
+      const paymentIntent = await stripe.paymentIntents.create({
+        amount: Math.round(amount * 100), // Convert to cents
+        currency: "usd",
+        metadata: {
+          reservationId: reservationId || "",
+        },
+      });
+
+      // Update reservation with payment intent ID but keep status as pending until payment confirmed
+      if (reservationId) {
+        await storage.updateReservation(reservationId, {
+          paymentIntentId: paymentIntent.id,
+        });
+      }
+
+      res.json({ clientSecret: paymentIntent.client_secret });
+    } catch (error: any) {
+      res.status(500).json({ message: "Error creating payment intent: " + error.message });
+    }
+  });
+
+  // Public endpoint to confirm payment after Stripe redirect
+  app.post("/api/confirm-payment/:id", async (req, res) => {
+    try {
+      const { id } = req.params;
+      const { paymentIntentClientSecret } = req.body;
+
+      // Stripe must be configured and client secret must be provided
+      if (!stripe) {
+        return res.status(503).json({ message: "Payment processing is not configured" });
+      }
+
+      if (!paymentIntentClientSecret) {
+        return res.status(400).json({ message: "Payment intent client secret is required" });
+      }
+
+      // Get reservation
+      const reservation = await storage.getReservation(id);
+      if (!reservation) {
+        return res.status(404).json({ message: "Reservation not found" });
+      }
+
+      // Reservation must be pending and have a payment intent ID
+      if (reservation.status !== 'pending') {
+        return res.status(400).json({ message: "Reservation is not pending payment" });
+      }
+
+      if (!reservation.paymentIntentId) {
+        return res.status(400).json({ message: "Reservation has no payment intent" });
+      }
+
+      // Verify the payment intent with Stripe
+      try {
+        // Extract payment intent ID from client secret
+        const paymentIntentId = paymentIntentClientSecret.split('_secret_')[0];
+        
+        // Payment intent must match the one stored in the reservation
+        if (paymentIntentId !== reservation.paymentIntentId) {
+          return res.status(400).json({ message: "Payment intent does not match reservation" });
+        }
+
+        const paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId);
+        
+        if (paymentIntent.status !== 'succeeded') {
+          return res.status(400).json({ message: "Payment not completed" });
+        }
+      } catch (error) {
+        return res.status(400).json({ message: "Invalid payment intent" });
+      }
+
+      // Update reservation to confirmed
+      const updated = await storage.updateReservation(id, { status: 'confirmed' });
+      res.json(updated);
+    } catch (error: any) {
+      res.status(500).json({ message: "Error confirming payment: " + error.message });
+    }
+  });
 
   const httpServer = createServer(app);
 
