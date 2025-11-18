@@ -105,10 +105,13 @@ export const experiences = pgTable("experiences", {
   location: text("location"), // Legacy location field (kept for backward compatibility)
   locationId: varchar("location_id").references(() => locations.id, { onDelete: 'set null' }), // Link to locations table
   imageUrl: text("image_url"),
+  primaryImageKey: text("primary_image_key"), // Object storage key for primary image
+  secondaryImageKey: text("secondary_image_key"), // Object storage key for secondary image
   isExternal: boolean("is_external").notNull().default(false),
   externalUrl: text("external_url"),
   reservationType: text("reservation_type"), // 'ticketed' | 'table' | null (if external)
   price: decimal("price", { precision: 10, scale: 2 }), // for ticketed events
+  showPrice: boolean("show_price").notNull().default(true), // Toggle to show/hide price on public pages
   displayOrder: integer("display_order").notNull().default(0),
   isActive: boolean("is_active").notNull().default(true),
   createdAt: timestamp("created_at").defaultNow(),
