@@ -1,0 +1,121 @@
+# Nashoba Valley Winery Reservation System
+
+## Overview
+
+This is a full-stack reservation management system for Nashoba Valley Winery, Distillery and Brewery. The application provides a dual-experience platform: a public-facing booking interface for customers to reserve experiences (tastings, tours, dining) and a comprehensive admin dashboard for managing reservations, experiences, locations, and site settings.
+
+The system supports both table-based reservations (for restaurants) and ticketed experiences (for tours and tastings), integrates with Stripe for payment processing, and provides a calendar-based view for tracking bookings.
+
+## User Preferences
+
+Preferred communication style: Simple, everyday language.
+
+## System Architecture
+
+### Frontend Architecture
+
+**Framework**: React with TypeScript using Vite as the build tool
+
+**Routing**: Wouter for client-side routing, providing a lightweight alternative to React Router
+
+**UI Component System**: shadcn/ui (New York style variant) built on Radix UI primitives
+- Component library stored in `client/src/components/ui/`
+- Customized with Tailwind CSS using CSS variables for theming
+- Design follows a hybrid approach combining hospitality booking patterns (OpenTable, Resy, Tock) with Material Design principles
+
+**State Management**: 
+- TanStack Query (React Query) for server state management
+- React Hook Form with Zod validation for form state
+
+**Styling Strategy**:
+- Tailwind CSS with custom configuration
+- Typography: Playfair Display (serif) for headings, Inter (sans-serif) for body text
+- Spacing primitives based on Tailwind units (2, 4, 6, 8, 12, 16)
+- Custom CSS variables for color theming with light/dark mode support
+
+**Payment Integration**: Stripe Elements for secure payment processing
+
+### Backend Architecture
+
+**Runtime**: Node.js with Express.js framework
+
+**Language**: TypeScript with ESM modules
+
+**API Design**: RESTful API with routes organized by resource type
+- Public routes: experiences listing, booking creation
+- Protected routes: admin-only operations requiring authentication
+- Route registration centralized in `server/routes.ts`
+
+**Session Management**: Express sessions with PostgreSQL storage using `connect-pg-simple`
+- Session persistence across server restarts
+- 1-week session duration
+
+**Authentication Strategy**: Replit Auth using OpenID Connect (OIDC)
+- Passport.js for authentication middleware
+- Admin-only access for management features
+- User profile stored in PostgreSQL with email, name, and profile image
+
+**Validation**: Shared Zod schemas between frontend and backend via the `shared/` directory
+
+### Data Storage
+
+**Database**: PostgreSQL via Neon serverless driver
+- WebSocket-based connection for serverless environments
+- Connection pooling for performance
+
+**ORM**: Drizzle ORM
+- Type-safe database queries
+- Schema defined in `shared/schema.ts`
+- Migrations stored in `migrations/` directory
+
+**Data Model**:
+
+*Core Entities*:
+- `users`: Admin users with Replit Auth integration
+- `experiences`: Bookable offerings (tours, tastings, dining)
+- `reservations`: Customer bookings with status tracking
+- `timeSlots`: Available time slots for ticketed experiences
+- `locations`: Physical locations where experiences occur
+- `locationTables`: Table inventory for table-based reservations
+- `siteSettings`: Customizable header content and branding
+
+*Reservation Types*:
+- Table-based: For restaurants requiring table assignments
+- Ticketed: For experiences with fixed capacity and time slots
+
+*Status Flow*:
+- `pending`: Initial state after booking creation
+- `confirmed`: After successful payment
+- `cancelled`: User or admin cancellation
+
+### External Dependencies
+
+**Payment Processing**: Stripe
+- API version: 2024-11-20.acacia
+- Payment Intents for secure checkout flow
+- Environment variables: `STRIPE_SECRET_KEY`, `VITE_STRIPE_PUBLIC_KEY`
+- Note: System gracefully degrades if Stripe keys are not configured
+
+**Database Service**: Neon PostgreSQL
+- Serverless PostgreSQL with WebSocket support
+- Environment variable: `DATABASE_URL`
+- Required for application startup
+
+**Authentication Provider**: Replit Auth (OIDC)
+- OpenID Connect discovery at `replit.com/oidc`
+- Environment variables: `REPL_ID`, `ISSUER_URL`, `SESSION_SECRET`
+- Memoized configuration with 1-hour cache
+
+**Third-party UI Libraries**:
+- Radix UI: Accessible component primitives
+- Lucide React: Icon library
+- date-fns: Date formatting and manipulation
+- React Day Picker: Calendar component
+
+**Development Tools**:
+- Replit-specific plugins for development mode (cartographer, dev banner, runtime error overlay)
+- Disabled in production builds
+
+**Asset Management**:
+- Static images stored in `attached_assets/generated_images/`
+- Vite alias configuration for image imports
