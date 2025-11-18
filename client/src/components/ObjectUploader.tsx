@@ -20,7 +20,7 @@ interface ObjectUploaderProps {
   ) => void;
   buttonClassName?: string;
   children: ReactNode;
-  variant?: "default" | "outline" | "ghost" | "secondary" | "destructive" | "link";
+  variant?: "default" | "outline" | "ghost" | "secondary" | "destructive";
   size?: "default" | "sm" | "lg" | "icon";
   disabled?: boolean;
 }

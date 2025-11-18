@@ -4,6 +4,7 @@ import Stripe from "stripe";
 import { storage } from "./storage";
 import { setupAuth, isAuthenticated } from "./replitAuth";
 import { insertExperienceSchema, insertReservationSchema, insertLocationSchema, insertLocationTableSchema, insertSiteSettingsSchema } from "@shared/schema";
+import { ObjectStorageService, ObjectNotFoundError } from "./objectStorage";
 
 let stripe: Stripe | null = null;
 
@@ -28,6 +29,77 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Error fetching user:", error);
       res.status(500).json({ message: "Failed to fetch user" });
+    }
+  });
+
+  // Object storage routes
+  app.get("/objects/:objectPath(*)", async (req, res) => {
+    const objectStorageService = new ObjectStorageService();
+    try {
+      const objectFile = await objectStorageService.getObjectEntityFile(req.path);
+      objectStorageService.downloadObject(objectFile, res);
+    } catch (error) {
+      console.error("Error serving object:", error);
+      if (error instanceof ObjectNotFoundError) {
+        return res.sendStatus(404);
+      }
+      return res.sendStatus(500);
+    }
+  });
+
+  app.post("/api/objects/upload", isAuthenticated, async (req, res) => {
+    try {
+      const objectStorageService = new ObjectStorageService();
+      const uploadURL = await objectStorageService.getObjectEntityUploadURL();
+      res.json({ uploadURL });
+    } catch (error) {
+      console.error("Error generating upload URL:", error);
+      res.status(500).json({ error: "Failed to generate upload URL" });
+    }
+  });
+
+  app.put("/api/experiences/:id/images", isAuthenticated, async (req: any, res) => {
+    const userId = req.user.claims.sub;
+    try {
+      const { primaryImageURL, secondaryImageURL } = req.body;
+      const objectStorageService = new ObjectStorageService();
+
+      let primaryImageKey: string | null = null;
+      let secondaryImageKey: string | null = null;
+
+      if (primaryImageURL) {
+        primaryImageKey = await objectStorageService.trySetObjectEntityAclPolicy(
+          primaryImageURL,
+          {
+            owner: userId,
+            visibility: "public",
+          }
+        );
+      }
+
+      if (secondaryImageURL) {
+        secondaryImageKey = await objectStorageService.trySetObjectEntityAclPolicy(
+          secondaryImageURL,
+          {
+            owner: userId,
+            visibility: "public",
+          }
+        );
+      }
+
+      const updated = await storage.updateExperience(req.params.id, {
+        primaryImageKey: primaryImageKey,
+        secondaryImageKey: secondaryImageKey,
+      });
+
+      if (!updated) {
+        return res.status(404).json({ error: "Experience not found" });
+      }
+
+      res.json(updated);
+    } catch (error) {
+      console.error("Error updating experience images:", error);
+      res.status(500).json({ error: "Failed to update images" });
     }
   });
 
