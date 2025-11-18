@@ -79,8 +79,10 @@ export type Location = typeof locations.$inferSelect;
 export const locationTables = pgTable("location_tables", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   locationId: varchar("location_id").notNull().references(() => locations.id, { onDelete: 'cascade' }),
-  tableLabel: text("table_label").notNull(), // "Table 1", "Patio A", etc.
-  capacity: integer("capacity").notNull(), // max party size
+  tableLabel: varchar("table_label", { length: 5 }).notNull(), // Alphanumeric, max 5 characters: "1", "2A", "PT10", etc.
+  minCapacity: integer("min_capacity").notNull(), // minimum party size
+  maxCapacity: integer("max_capacity").notNull(), // maximum party size
+  combinableWith: text("combinable_with").array().default(sql`'{}'::text[]`), // Array of table IDs that can combine with this one
   isActive: boolean("is_active").notNull().default(true),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
@@ -90,6 +92,10 @@ export const insertLocationTableSchema = createInsertSchema(locationTables).omit
   id: true,
   createdAt: true,
   updatedAt: true,
+}).extend({
+  tableLabel: z.string().max(5).regex(/^[a-zA-Z0-9]+$/, "Table label must be alphanumeric"),
+  minCapacity: z.number().min(1, "Minimum capacity must be at least 1"),
+  maxCapacity: z.number().min(1, "Maximum capacity must be at least 1"),
 });
 
 export type InsertLocationTable = z.infer<typeof insertLocationTableSchema>;
