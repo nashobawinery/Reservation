@@ -232,6 +232,17 @@ export default function Booking() {
   const shouldShowPrice = experience.showPrice !== false;
   const imageUrl = experience.primaryImageKey || experience.imageUrl;
 
+  // Calculate max bookable date for ticketed events with advance booking restrictions
+  const maxBookableDate = isTicketed && experience.advanceBookingDays
+    ? addDays(startOfToday(), experience.advanceBookingDays)
+    : undefined;
+
+  const isDateDisabled = (date: Date) => {
+    if (date < startOfToday()) return true;
+    if (maxBookableDate && date > maxBookableDate) return true;
+    return false;
+  };
+
   return (
     <div className="min-h-screen bg-background">
       {/* Header */}
@@ -287,11 +298,16 @@ export default function Booking() {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-6">
+              {maxBookableDate && (
+                <div className="rounded-md bg-muted p-3 text-sm text-muted-foreground" data-testid="text-booking-window">
+                  Tickets available up to {experience.advanceBookingDays} days in advance (through {format(maxBookableDate, 'MMMM d, yyyy')})
+                </div>
+              )}
               <Calendar
                 mode="single"
                 selected={selectedDate}
                 onSelect={setSelectedDate}
-                disabled={(date) => date < startOfToday()}
+                disabled={isDateDisabled}
                 className="rounded-md border"
                 data-testid="calendar-date"
               />
