@@ -3,6 +3,8 @@ import {
   experiences,
   timeSlots,
   reservations,
+  locations,
+  locationTables,
   type User,
   type UpsertUser,
   type Experience,
@@ -11,6 +13,10 @@ import {
   type InsertTimeSlot,
   type Reservation,
   type InsertReservation,
+  type Location,
+  type InsertLocation,
+  type LocationTable,
+  type InsertLocationTable,
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, and, desc, sql, count, inArray } from "drizzle-orm";
@@ -19,6 +25,21 @@ export interface IStorage {
   // User operations (required for Replit Auth)
   getUser(id: string): Promise<User | undefined>;
   upsertUser(user: UpsertUser): Promise<User>;
+  
+  // Location operations
+  getLocations(): Promise<Location[]>;
+  getLocation(id: string): Promise<Location | undefined>;
+  createLocation(location: InsertLocation): Promise<Location>;
+  updateLocation(id: string, location: Partial<InsertLocation>): Promise<Location | undefined>;
+  deleteLocation(id: string): Promise<void>;
+  
+  // Location table operations
+  getLocationTablesByLocation(locationId: string): Promise<LocationTable[]>;
+  getAllLocationTables(): Promise<LocationTable[]>;
+  getLocationTable(id: string): Promise<LocationTable | undefined>;
+  createLocationTable(table: InsertLocationTable): Promise<LocationTable>;
+  updateLocationTable(id: string, table: Partial<InsertLocationTable>): Promise<LocationTable | undefined>;
+  deleteLocationTable(id: string): Promise<void>;
   
   // Experience operations
   getExperiences(): Promise<Experience[]>;
@@ -61,6 +82,76 @@ export class DatabaseStorage implements IStorage {
       })
       .returning();
     return user;
+  }
+
+  // Location operations
+  async getLocations(): Promise<Location[]> {
+    return await db.select().from(locations).orderBy(locations.name);
+  }
+
+  async getLocation(id: string): Promise<Location | undefined> {
+    const [location] = await db.select().from(locations).where(eq(locations.id, id));
+    return location;
+  }
+
+  async createLocation(locationData: InsertLocation): Promise<Location> {
+    const [location] = await db
+      .insert(locations)
+      .values(locationData)
+      .returning();
+    return location;
+  }
+
+  async updateLocation(id: string, updates: Partial<InsertLocation>): Promise<Location | undefined> {
+    const [location] = await db
+      .update(locations)
+      .set({ ...updates, updatedAt: new Date() })
+      .where(eq(locations.id, id))
+      .returning();
+    return location;
+  }
+
+  async deleteLocation(id: string): Promise<void> {
+    await db.delete(locations).where(eq(locations.id, id));
+  }
+
+  // Location table operations
+  async getLocationTablesByLocation(locationId: string): Promise<LocationTable[]> {
+    return await db
+      .select()
+      .from(locationTables)
+      .where(eq(locationTables.locationId, locationId))
+      .orderBy(locationTables.tableLabel);
+  }
+
+  async getAllLocationTables(): Promise<LocationTable[]> {
+    return await db.select().from(locationTables).orderBy(locationTables.tableLabel);
+  }
+
+  async getLocationTable(id: string): Promise<LocationTable | undefined> {
+    const [table] = await db.select().from(locationTables).where(eq(locationTables.id, id));
+    return table;
+  }
+
+  async createLocationTable(tableData: InsertLocationTable): Promise<LocationTable> {
+    const [table] = await db
+      .insert(locationTables)
+      .values(tableData)
+      .returning();
+    return table;
+  }
+
+  async updateLocationTable(id: string, updates: Partial<InsertLocationTable>): Promise<LocationTable | undefined> {
+    const [table] = await db
+      .update(locationTables)
+      .set({ ...updates, updatedAt: new Date() })
+      .where(eq(locationTables.id, id))
+      .returning();
+    return table;
+  }
+
+  async deleteLocationTable(id: string): Promise<void> {
+    await db.delete(locationTables).where(eq(locationTables.id, id));
   }
 
   // Experience operations

@@ -3,7 +3,7 @@ import { createServer, type Server } from "http";
 import Stripe from "stripe";
 import { storage } from "./storage";
 import { setupAuth, isAuthenticated } from "./replitAuth";
-import { insertExperienceSchema, insertReservationSchema } from "@shared/schema";
+import { insertExperienceSchema, insertReservationSchema, insertLocationSchema, insertLocationTableSchema } from "@shared/schema";
 
 let stripe: Stripe | null = null;
 
@@ -28,6 +28,111 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Error fetching user:", error);
       res.status(500).json({ message: "Failed to fetch user" });
+    }
+  });
+
+  // Location routes (read public, write admin only)
+  app.get("/api/locations", async (req, res) => {
+    try {
+      const locations = await storage.getLocations();
+      res.json(locations);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch locations: " + error.message });
+    }
+  });
+
+  app.get("/api/locations/:id", async (req, res) => {
+    try {
+      const location = await storage.getLocation(req.params.id);
+      if (!location) {
+        return res.status(404).json({ message: "Location not found" });
+      }
+      res.json(location);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch location: " + error.message });
+    }
+  });
+
+  app.post("/api/locations", isAuthenticated, async (req, res) => {
+    try {
+      const validated = insertLocationSchema.parse(req.body);
+      const location = await storage.createLocation(validated);
+      res.json(location);
+    } catch (error: any) {
+      res.status(400).json({ message: "Failed to create location: " + error.message });
+    }
+  });
+
+  app.patch("/api/locations/:id", isAuthenticated, async (req, res) => {
+    try {
+      const validated = insertLocationSchema.partial().parse(req.body);
+      const location = await storage.updateLocation(req.params.id, validated);
+      if (!location) {
+        return res.status(404).json({ message: "Location not found" });
+      }
+      res.json(location);
+    } catch (error: any) {
+      res.status(400).json({ message: "Failed to update location: " + error.message });
+    }
+  });
+
+  app.delete("/api/locations/:id", isAuthenticated, async (req, res) => {
+    try {
+      await storage.deleteLocation(req.params.id);
+      res.json({ success: true });
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to delete location: " + error.message });
+    }
+  });
+
+  // Location table routes (read public, write admin only)
+  app.get("/api/locations/:locationId/tables", async (req, res) => {
+    try {
+      const tables = await storage.getLocationTablesByLocation(req.params.locationId);
+      res.json(tables);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch tables: " + error.message });
+    }
+  });
+
+  app.get("/api/location-tables", async (req, res) => {
+    try {
+      const tables = await storage.getAllLocationTables();
+      res.json(tables);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch all tables: " + error.message });
+    }
+  });
+
+  app.post("/api/location-tables", isAuthenticated, async (req, res) => {
+    try {
+      const validated = insertLocationTableSchema.parse(req.body);
+      const table = await storage.createLocationTable(validated);
+      res.json(table);
+    } catch (error: any) {
+      res.status(400).json({ message: "Failed to create table: " + error.message });
+    }
+  });
+
+  app.patch("/api/location-tables/:id", isAuthenticated, async (req, res) => {
+    try {
+      const validated = insertLocationTableSchema.partial().parse(req.body);
+      const table = await storage.updateLocationTable(req.params.id, validated);
+      if (!table) {
+        return res.status(404).json({ message: "Table not found" });
+      }
+      res.json(table);
+    } catch (error: any) {
+      res.status(400).json({ message: "Failed to update table: " + error.message });
+    }
+  });
+
+  app.delete("/api/location-tables/:id", isAuthenticated, async (req, res) => {
+    try {
+      await storage.deleteLocationTable(req.params.id);
+      res.json({ success: true });
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to delete table: " + error.message });
     }
   });
 

@@ -38,11 +38,53 @@ export const users = pgTable("users", {
 export type UpsertUser = typeof users.$inferInsert;
 export type User = typeof users.$inferSelect;
 
+// Locations table (physical locations that can host experiences)
+export const locations = pgTable("locations", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  description: text("description"),
+  address: text("address"),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+export const insertLocationSchema = createInsertSchema(locations).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export type InsertLocation = z.infer<typeof insertLocationSchema>;
+export type Location = typeof locations.$inferSelect;
+
+// Tables at each location (for table reservations)
+export const locationTables = pgTable("location_tables", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  locationId: varchar("location_id").notNull().references(() => locations.id, { onDelete: 'cascade' }),
+  tableLabel: text("table_label").notNull(), // "Table 1", "Patio A", etc.
+  capacity: integer("capacity").notNull(), // max party size
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+export const insertLocationTableSchema = createInsertSchema(locationTables).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export type InsertLocationTable = z.infer<typeof insertLocationTableSchema>;
+export type LocationTable = typeof locationTables.$inferSelect;
+
 // Experiences table (Winery Tours, J's Restaurant, etc.)
 export const experiences = pgTable("experiences", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   name: text("name").notNull(),
   description: text("description"),
+  location: text("location"), // Legacy location field (kept for backward compatibility)
+  locationId: varchar("location_id").references(() => locations.id, { onDelete: 'set null' }), // Link to locations table
   imageUrl: text("image_url"),
   isExternal: boolean("is_external").notNull().default(false),
   externalUrl: text("external_url"),
@@ -88,6 +130,8 @@ export const reservations = pgTable("reservations", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   experienceId: varchar("experience_id").notNull().references(() => experiences.id, { onDelete: 'cascade' }),
   timeSlotId: varchar("time_slot_id").references(() => timeSlots.id, { onDelete: 'set null' }), // for ticketed events
+  locationId: varchar("location_id").references(() => locations.id, { onDelete: 'set null' }), // for table reservations
+  tableId: varchar("table_id").references(() => locationTables.id, { onDelete: 'set null' }), // specific table booked
   customerName: text("customer_name").notNull(),
   customerEmail: text("customer_email").notNull(),
   customerPhone: text("customer_phone"),

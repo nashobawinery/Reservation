@@ -1,4 +1,4 @@
-import { Home, Wine, Calendar, CalendarDays, LogOut } from "lucide-react";
+import { Home, Wine, Calendar, CalendarDays, MapPin, LogOut } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import {
   Sidebar,
@@ -23,6 +23,11 @@ const menuItems = [
     title: "Experiences",
     url: "/admin/experiences",
     icon: Wine,
+  },
+  {
+    title: "Locations",
+    url: "/admin/locations",
+    icon: MapPin,
   },
   {
     title: "Calendar",
