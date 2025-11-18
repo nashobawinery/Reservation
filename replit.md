@@ -121,15 +121,23 @@ Preferred communication style: Simple, everyday language.
 - Replit-specific plugins for development mode (cartographer, dev banner, runtime error overlay)
 - Disabled in production builds
 
-**Object Storage**: Replit Object Storage for experience images
+**Object Storage**: Replit Object Storage for experience and settings images
 - Bucket: repl-default-bucket-6b080261-2593-47fe-be8f-2665903406d8
 - Upload via Uppy v4 file uploader with drag-and-drop support
 - ACL policy enforcement (admin-owned, public visibility)
 - Environment variables: `PUBLIC_OBJECT_SEARCH_PATHS`, `PRIVATE_OBJECT_DIR`, `DEFAULT_OBJECT_STORAGE_BUCKET_ID`
 - Images served via `/objects/...` URLs with proper cache headers
 
+**Image Upload Architecture**:
+- Upload process: Uppy uploads to GCS → returns signed URL → backend normalizes to `/objects/...` path → saves to database
+- Experience images: PUT `/api/experiences/:id/images` normalizes and saves primary/secondary images
+- Settings header image: PUT `/api/settings/image` normalizes and saves header background image
+- Critical: Settings page saves image endpoint first, then saves other settings excluding `headerImageUrl` from payload to prevent overwriting normalized URL
+- Object storage utility: `trySetObjectEntityAclPolicy()` normalizes URLs and sets ACL policies
+
 **Asset Management**:
-- Experience images stored in object storage (primary and secondary images)
+- Experience images stored in object storage (primary and secondary images via `primaryImageKey`, `secondaryImageKey`)
+- Settings header image stored in object storage (via `headerImageUrl` field)
 - Static images stored in `attached_assets/generated_images/`
 - Vite alias configuration for image imports
 
