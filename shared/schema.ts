@@ -112,6 +112,7 @@ export const experiences = pgTable("experiences", {
   reservationType: text("reservation_type"), // 'ticketed' | 'table' | null (if external)
   price: decimal("price", { precision: 10, scale: 2 }), // for ticketed events
   showPrice: boolean("show_price").notNull().default(true), // Toggle to show/hide price on public pages
+  advanceBookingDays: integer("advance_booking_days"), // How many days in advance tickets can be purchased (null = no limit)
   displayOrder: integer("display_order").notNull().default(0),
   isActive: boolean("is_active").notNull().default(true),
   createdAt: timestamp("created_at").defaultNow(),
