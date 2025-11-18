@@ -506,12 +506,17 @@ function ExperienceForm({ experience, onSuccess }: { experience: Experience | nu
                     }}
                     onComplete={(result: UploadResult<Record<string, unknown>, Record<string, unknown>>) => {
                       setUploadingPrimary(false);
-                      if (result.successful && result.successful.length > 0 && result.successful[0].uploadURL) {
-                        setPrimaryImageURL(result.successful[0].uploadURL);
-                        toast({
-                          title: "Image Uploaded",
-                          description: "Primary image uploaded successfully",
-                        });
+                      if (result.successful && result.successful.length > 0) {
+                        // The uploadURL is the signed URL used for upload, we need to send it to server to normalize
+                        const uploadedFile = result.successful[0];
+                        console.log("Upload result:", uploadedFile);
+                        if (uploadedFile.uploadURL) {
+                          setPrimaryImageURL(uploadedFile.uploadURL);
+                          toast({
+                            title: "Image Uploaded",
+                            description: "Primary image uploaded successfully",
+                          });
+                        }
                       }
                     }}
                     variant="outline"

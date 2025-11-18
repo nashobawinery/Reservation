@@ -232,6 +232,34 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.put("/api/settings/image", isAuthenticated, async (req: any, res) => {
+    const userId = req.user.claims.sub;
+    try {
+      const { headerImageURL } = req.body;
+      const objectStorageService = new ObjectStorageService();
+
+      let normalizedImageUrl: string | null = null;
+
+      if (headerImageURL === "" || headerImageURL === null) {
+        normalizedImageUrl = null;
+      } else if (headerImageURL) {
+        normalizedImageUrl = await objectStorageService.trySetObjectEntityAclPolicy(
+          headerImageURL,
+          {
+            owner: userId,
+            visibility: "public",
+          }
+        );
+      }
+
+      const settings = await storage.updateSiteSettings({ headerImageUrl: normalizedImageUrl || null });
+      res.json(settings);
+    } catch (error: any) {
+      console.error("Error updating header image:", error);
+      res.status(500).json({ message: "Failed to update header image: " + error.message });
+    }
+  });
+
   // Public experience routes
   app.get("/api/experiences", async (req, res) => {
     try {
