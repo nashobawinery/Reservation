@@ -64,33 +64,37 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const { primaryImageURL, secondaryImageURL } = req.body;
       const objectStorageService = new ObjectStorageService();
 
-      let primaryImageKey: string | null = null;
-      let secondaryImageKey: string | null = null;
+      const updateData: { primaryImageKey?: string | null; secondaryImageKey?: string | null } = {};
 
-      if (primaryImageURL) {
-        primaryImageKey = await objectStorageService.trySetObjectEntityAclPolicy(
-          primaryImageURL,
-          {
-            owner: userId,
-            visibility: "public",
-          }
-        );
+      if (primaryImageURL !== undefined) {
+        if (primaryImageURL === "" || primaryImageURL === null) {
+          updateData.primaryImageKey = null;
+        } else {
+          updateData.primaryImageKey = await objectStorageService.trySetObjectEntityAclPolicy(
+            primaryImageURL,
+            {
+              owner: userId,
+              visibility: "public",
+            }
+          );
+        }
       }
 
-      if (secondaryImageURL) {
-        secondaryImageKey = await objectStorageService.trySetObjectEntityAclPolicy(
-          secondaryImageURL,
-          {
-            owner: userId,
-            visibility: "public",
-          }
-        );
+      if (secondaryImageURL !== undefined) {
+        if (secondaryImageURL === "" || secondaryImageURL === null) {
+          updateData.secondaryImageKey = null;
+        } else {
+          updateData.secondaryImageKey = await objectStorageService.trySetObjectEntityAclPolicy(
+            secondaryImageURL,
+            {
+              owner: userId,
+              visibility: "public",
+            }
+          );
+        }
       }
 
-      const updated = await storage.updateExperience(req.params.id, {
-        primaryImageKey: primaryImageKey,
-        secondaryImageKey: secondaryImageKey,
-      });
+      const updated = await storage.updateExperience(req.params.id, updateData);
 
       if (!updated) {
         return res.status(404).json({ error: "Experience not found" });

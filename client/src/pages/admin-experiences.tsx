@@ -16,9 +16,11 @@ import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
-import { Plus, Pencil, Trash2, ExternalLink, Loader2 } from "lucide-react";
+import { Plus, Pencil, Trash2, ExternalLink, Loader2, Upload, X } from "lucide-react";
 import type { Experience, InsertExperience, TimeSlot } from "@shared/schema";
 import { insertExperienceSchema } from "@shared/schema";
+import { ObjectUploader } from "@/components/ObjectUploader";
+import type { UploadResult } from "@uppy/core";
 
 import restaurantImage from "@assets/generated_images/Restaurant_dining_interior_65e74c26.png";
 import tastingImage from "@assets/generated_images/Wine_tasting_glasses_e727eec6.png";
@@ -268,6 +270,10 @@ function ExperienceForm({ experience, onSuccess }: { experience: Experience | nu
   const [selectedDays, setSelectedDays] = useState<number[]>(experience ? [] : []);
   const [timeSlots, setTimeSlots] = useState<string[]>([]);
   const [capacity, setCapacity] = useState<string>("");
+  const [primaryImageURL, setPrimaryImageURL] = useState<string | null>(null);
+  const [secondaryImageURL, setSecondaryImageURL] = useState<string | null>(null);
+  const [uploadingPrimary, setUploadingPrimary] = useState(false);
+  const [uploadingSecondary, setUploadingSecondary] = useState(false);
 
   const form = useForm<InsertExperience>({
     resolver: zodResolver(insertExperienceSchema),
@@ -282,6 +288,7 @@ function ExperienceForm({ experience, onSuccess }: { experience: Experience | nu
       price: experience.price || undefined,
       displayOrder: experience.displayOrder,
       isActive: experience.isActive,
+      showPrice: experience.showPrice ?? true,
     } : {
       name: "",
       shortDescription: "",
@@ -293,6 +300,7 @@ function ExperienceForm({ experience, onSuccess }: { experience: Experience | nu
       price: undefined,
       displayOrder: 0,
       isActive: true,
+      showPrice: true,
     },
   });
 
@@ -301,18 +309,31 @@ function ExperienceForm({ experience, onSuccess }: { experience: Experience | nu
 
   const saveMutation = useMutation({
     mutationFn: async (data: InsertExperience) => {
+      let savedExperience;
       if (experience) {
         await apiRequest("PUT", `/api/experiences/${experience.id}`, data);
+        savedExperience = experience;
       } else {
         const response = await apiRequest("POST", "/api/experiences", data);
-        return response.json();
+        savedExperience = await response.json();
       }
+
+      // Upload images if URLs are changed (including deletion)
+      if ((primaryImageURL !== null || secondaryImageURL !== null) && savedExperience) {
+        const imageData: { primaryImageURL?: string | null; secondaryImageURL?: string | null } = {};
+        if (primaryImageURL !== null) imageData.primaryImageURL = primaryImageURL || "";
+        if (secondaryImageURL !== null) imageData.secondaryImageURL = secondaryImageURL || "";
+        
+        await apiRequest("PUT", `/api/experiences/${savedExperience.id}/images`, imageData);
+      }
+
+      return savedExperience;
     },
-    onSuccess: async (newExperience) => {
+    onSuccess: async (savedExperience) => {
       // If ticketed event and not editing, create time slots
-      if (!experience && reservationType === 'ticketed' && selectedDays.length > 0 && timeSlots.length > 0 && newExperience) {
+      if (!experience && reservationType === 'ticketed' && selectedDays.length > 0 && timeSlots.length > 0 && savedExperience) {
         try {
-          await apiRequest("POST", `/api/experiences/${newExperience.id}/timeslots`, {
+          await apiRequest("POST", `/api/experiences/${savedExperience.id}/timeslots`, {
             days: selectedDays,
             times: timeSlots,
             capacity: parseInt(capacity) || 30,
@@ -385,6 +406,7 @@ function ExperienceForm({ experience, onSuccess }: { experience: Experience | nu
                   maxLength={200}
                   placeholder="A guided tour through our vineyard and production facilities..."
                   {...field}
+                  value={field.value || ""}
                   data-testid="input-short-description"
                   rows={2}
                 />
@@ -406,6 +428,7 @@ function ExperienceForm({ experience, onSuccess }: { experience: Experience | nu
                   maxLength={1000}
                   placeholder="Detailed description of the experience including what to expect, duration, pricing details, etc..."
                   {...field}
+                  value={field.value || ""}
                   data-testid="input-long-description"
                   rows={4}
                 />
@@ -415,6 +438,167 @@ function ExperienceForm({ experience, onSuccess }: { experience: Experience | nu
             </FormItem>
           )}
         />
+
+        <div className="space-y-4 rounded-md border p-4">
+          <div>
+            <h3 className="text-sm font-medium mb-2">Images</h3>
+            <p className="text-sm text-muted-foreground mb-4">Upload experience images (max 10MB each)</p>
+          </div>
+
+          <div className="space-y-3">
+            <div className="flex items-start gap-3">
+              <div className="flex-1">
+                <label className="text-sm font-medium mb-2 block">Primary Image</label>
+                {experience?.primaryImageKey ? (
+                  <div className="flex items-center gap-2">
+                    <img 
+                      src={experience.primaryImageKey} 
+                      alt="Primary" 
+                      className="w-20 h-20 object-cover rounded-md border"
+                    />
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      size="sm"
+                      onClick={() => {
+                        setPrimaryImageURL(null);
+                        toast({
+                          title: "Image will be removed",
+                          description: "Save the form to confirm deletion",
+                        });
+                      }}
+                      data-testid="button-delete-primary-image"
+                    >
+                      <X className="w-3 h-3" />
+                    </Button>
+                  </div>
+                ) : uploadingPrimary ? (
+                  <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    Uploading...
+                  </div>
+                ) : primaryImageURL ? (
+                  <div className="flex items-center gap-2">
+                    <img 
+                      src={primaryImageURL} 
+                      alt="Primary" 
+                      className="w-20 h-20 object-cover rounded-md border"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setPrimaryImageURL(null)}
+                    >
+                      <X className="w-3 h-3" />
+                    </Button>
+                  </div>
+                ) : (
+                  <ObjectUploader
+                    maxNumberOfFiles={1}
+                    maxFileSize={10485760}
+                    onGetUploadParameters={async () => {
+                      const response = await apiRequest("POST", "/api/objects/upload", {});
+                      const data = await response.json();
+                      return { method: "PUT" as const, url: data.uploadURL };
+                    }}
+                    onComplete={(result: UploadResult<Record<string, unknown>, Record<string, unknown>>) => {
+                      setUploadingPrimary(false);
+                      if (result.successful && result.successful.length > 0 && result.successful[0].uploadURL) {
+                        setPrimaryImageURL(result.successful[0].uploadURL);
+                        toast({
+                          title: "Image Uploaded",
+                          description: "Primary image uploaded successfully",
+                        });
+                      }
+                    }}
+                    variant="outline"
+                    size="sm"
+                  >
+                    <Upload className="w-3 h-3 mr-2" />
+                    Upload Primary
+                  </ObjectUploader>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-start gap-3">
+              <div className="flex-1">
+                <label className="text-sm font-medium mb-2 block">Secondary Image</label>
+                {experience?.secondaryImageKey ? (
+                  <div className="flex items-center gap-2">
+                    <img 
+                      src={experience.secondaryImageKey} 
+                      alt="Secondary" 
+                      className="w-20 h-20 object-cover rounded-md border"
+                    />
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      size="sm"
+                      onClick={() => {
+                        setSecondaryImageURL(null);
+                        toast({
+                          title: "Image will be removed",
+                          description: "Save the form to confirm deletion",
+                        });
+                      }}
+                      data-testid="button-delete-secondary-image"
+                    >
+                      <X className="w-3 h-3" />
+                    </Button>
+                  </div>
+                ) : uploadingSecondary ? (
+                  <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    Uploading...
+                  </div>
+                ) : secondaryImageURL ? (
+                  <div className="flex items-center gap-2">
+                    <img 
+                      src={secondaryImageURL} 
+                      alt="Secondary" 
+                      className="w-20 h-20 object-cover rounded-md border"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setSecondaryImageURL(null)}
+                    >
+                      <X className="w-3 h-3" />
+                    </Button>
+                  </div>
+                ) : (
+                  <ObjectUploader
+                    maxNumberOfFiles={1}
+                    maxFileSize={10485760}
+                    onGetUploadParameters={async () => {
+                      const response = await apiRequest("POST", "/api/objects/upload", {});
+                      const data = await response.json();
+                      return { method: "PUT" as const, url: data.uploadURL };
+                    }}
+                    onComplete={(result: UploadResult<Record<string, unknown>, Record<string, unknown>>) => {
+                      setUploadingSecondary(false);
+                      if (result.successful && result.successful.length > 0 && result.successful[0].uploadURL) {
+                        setSecondaryImageURL(result.successful[0].uploadURL);
+                        toast({
+                          title: "Image Uploaded",
+                          description: "Secondary image uploaded successfully",
+                        });
+                      }
+                    }}
+                    variant="outline"
+                    size="sm"
+                  >
+                    <Upload className="w-3 h-3 mr-2" />
+                    Upload Secondary
+                  </ObjectUploader>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
 
         <FormField
           control={form.control}
@@ -562,6 +746,28 @@ function ExperienceForm({ experience, onSuccess }: { experience: Experience | nu
             )}
           </>
         )}
+
+        <FormField
+          control={form.control}
+          name="showPrice"
+          render={({ field }) => (
+            <FormItem className="flex flex-row items-center justify-between rounded-md border p-4">
+              <div className="space-y-0.5">
+                <FormLabel>Show Price</FormLabel>
+                <FormDescription>
+                  Display price on public booking page
+                </FormDescription>
+              </div>
+              <FormControl>
+                <Switch
+                  checked={field.value}
+                  onCheckedChange={field.onChange}
+                  data-testid="switch-show-price"
+                />
+              </FormControl>
+            </FormItem>
+          )}
+        />
 
         <FormField
           control={form.control}

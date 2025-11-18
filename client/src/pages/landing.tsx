@@ -108,10 +108,12 @@ export default function Landing() {
 
 function ExperienceCard({ experience }: { experience: Experience }) {
   const getImageUrl = (exp: Experience) => {
+    if (exp.primaryImageKey) return exp.primaryImageKey;
     if (exp.imageUrl) return exp.imageUrl;
-    // Default images based on experience type
     return "";
   };
+
+  const imageUrl = getImageUrl(experience);
 
   const handleReservation = () => {
     if (experience.isExternal && experience.externalUrl) {
@@ -119,12 +121,14 @@ function ExperienceCard({ experience }: { experience: Experience }) {
     }
   };
 
+  const shouldShowPrice = experience.showPrice !== false;
+
   return (
     <Card className="overflow-hidden hover-elevate transition-all duration-200 group">
-      {experience.imageUrl && (
+      {imageUrl && (
         <div className="aspect-[4/3] overflow-hidden">
           <img
-            src={experience.imageUrl}
+            src={imageUrl}
             alt={experience.name}
             className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105"
           />
@@ -144,7 +148,7 @@ function ExperienceCard({ experience }: { experience: Experience }) {
             {experience.description}
           </p>
         )}
-        {experience.price && experience.reservationType === 'ticketed' && (
+        {shouldShowPrice && experience.price && experience.reservationType === 'ticketed' && (
           <p className="text-sm font-medium text-foreground mb-4">
             From ${parseFloat(experience.price).toFixed(2)} per person
           </p>

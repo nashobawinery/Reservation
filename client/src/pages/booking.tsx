@@ -229,6 +229,8 @@ export default function Booking() {
   }
 
   const isTicketed = experience.reservationType === 'ticketed';
+  const shouldShowPrice = experience.showPrice !== false;
+  const imageUrl = experience.primaryImageKey || experience.imageUrl;
 
   return (
     <div className="min-h-screen bg-background">
@@ -247,13 +249,22 @@ export default function Booking() {
       <div className="max-w-4xl mx-auto px-4 py-8">
         {/* Experience Info */}
         <div className="mb-8">
+          {imageUrl && (
+            <div className="aspect-[21/9] overflow-hidden rounded-lg mb-6">
+              <img
+                src={imageUrl}
+                alt={experience.name}
+                className="w-full h-full object-cover"
+              />
+            </div>
+          )}
           <h1 className="font-serif text-3xl md:text-4xl font-semibold mb-2">
             {experience.name}
           </h1>
           {experience.description && (
             <p className="text-lg text-muted-foreground">{experience.description}</p>
           )}
-          {isTicketed && experience.price && (
+          {shouldShowPrice && isTicketed && experience.price && (
             <p className="text-xl font-semibold text-foreground mt-4">
               ${parseFloat(experience.price).toFixed(2)} per person
             </p>
