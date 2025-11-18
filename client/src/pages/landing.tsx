@@ -3,32 +3,40 @@ import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { ExternalLink, Calendar, Wine, Users } from "lucide-react";
-import type { Experience } from "@shared/schema";
+import type { Experience, SiteSettings } from "@shared/schema";
 import heroImage from "@assets/generated_images/Winery_hero_vineyard_landscape_1f84c262.png";
 
 export default function Landing() {
-  const { data: experiences, isLoading } = useQuery<Experience[]>({
+  const { data: experiences, isLoading: experiencesLoading } = useQuery<Experience[]>({
     queryKey: ["/api/experiences"],
   });
 
+  const { data: settings } = useQuery<SiteSettings>({
+    queryKey: ["/api/settings"],
+  });
+
   const activeExperiences = experiences?.filter(exp => exp.isActive) || [];
+  
+  const headerImage = settings?.headerImageUrl || heroImage;
+  const headerTitle = settings?.headerTitle || "Welcome to Nashoba Valley Winery, Distillery and Brewery Reservation Page";
+  const headerSubtitle = settings?.headerSubtitle || "Experience the finest wines, spirits, and cuisine at our multi-location destination";
 
   return (
     <div className="min-h-screen bg-background">
       {/* Hero Section */}
       <div className="relative h-80 overflow-hidden">
         <img
-          src={heroImage}
-          alt="Nashoba Valley Winery vineyard landscape"
+          src={headerImage}
+          alt={headerTitle}
           className="w-full h-full object-cover"
         />
         <div className="absolute inset-0 bg-gradient-to-b from-black/60 via-black/40 to-black/70" />
         <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-4">
           <h1 className="font-serif text-4xl md:text-5xl lg:text-6xl font-semibold text-white mb-4 max-w-4xl">
-            Welcome to Nashoba Valley Winery, Distillery and Brewery Reservation Page
+            {headerTitle}
           </h1>
           <p className="text-lg md:text-xl text-white/90 max-w-2xl">
-            Experience the finest wines, spirits, and cuisine at our multi-location destination
+            {headerSubtitle}
           </p>
         </div>
       </div>
@@ -45,7 +53,7 @@ export default function Landing() {
         </div>
 
         {/* Experiences Grid */}
-        {isLoading ? (
+        {experiencesLoading ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {[...Array(6)].map((_, i) => (
               <Card key={i} className="overflow-hidden">
@@ -66,7 +74,7 @@ export default function Landing() {
           </div>
         )}
 
-        {activeExperiences.length === 0 && !isLoading && (
+        {activeExperiences.length === 0 && !experiencesLoading && (
           <div className="text-center py-12">
             <Wine className="w-16 h-16 mx-auto text-muted-foreground mb-4" />
             <p className="text-lg text-muted-foreground">

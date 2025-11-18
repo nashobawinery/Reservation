@@ -3,7 +3,7 @@ import { createServer, type Server } from "http";
 import Stripe from "stripe";
 import { storage } from "./storage";
 import { setupAuth, isAuthenticated } from "./replitAuth";
-import { insertExperienceSchema, insertReservationSchema, insertLocationSchema, insertLocationTableSchema } from "@shared/schema";
+import { insertExperienceSchema, insertReservationSchema, insertLocationSchema, insertLocationTableSchema, insertSiteSettingsSchema } from "@shared/schema";
 
 let stripe: Stripe | null = null;
 
@@ -133,6 +133,26 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json({ success: true });
     } catch (error: any) {
       res.status(500).json({ message: "Failed to delete table: " + error.message });
+    }
+  });
+
+  // Site settings routes (read public, write admin only)
+  app.get("/api/settings", async (req, res) => {
+    try {
+      const settings = await storage.getSiteSettings();
+      res.json(settings);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch settings: " + error.message });
+    }
+  });
+
+  app.put("/api/settings", isAuthenticated, async (req, res) => {
+    try {
+      const validated = insertSiteSettingsSchema.parse(req.body);
+      const settings = await storage.updateSiteSettings(validated);
+      res.json(settings);
+    } catch (error: any) {
+      res.status(400).json({ message: "Failed to update settings: " + error.message });
     }
   });
 

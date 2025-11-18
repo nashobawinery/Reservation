@@ -5,6 +5,7 @@ import {
   reservations,
   locations,
   locationTables,
+  siteSettings,
   type User,
   type UpsertUser,
   type Experience,
@@ -17,6 +18,8 @@ import {
   type InsertLocation,
   type LocationTable,
   type InsertLocationTable,
+  type SiteSettings,
+  type InsertSiteSettings,
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, and, desc, sql, count, inArray } from "drizzle-orm";
@@ -25,6 +28,10 @@ export interface IStorage {
   // User operations (required for Replit Auth)
   getUser(id: string): Promise<User | undefined>;
   upsertUser(user: UpsertUser): Promise<User>;
+  
+  // Site settings operations
+  getSiteSettings(): Promise<SiteSettings>;
+  updateSiteSettings(settings: Partial<InsertSiteSettings>): Promise<SiteSettings>;
   
   // Location operations
   getLocations(): Promise<Location[]>;
@@ -82,6 +89,40 @@ export class DatabaseStorage implements IStorage {
       })
       .returning();
     return user;
+  }
+
+  // Site settings operations
+  async getSiteSettings(): Promise<SiteSettings> {
+    const [settings] = await db.select().from(siteSettings).limit(1);
+    
+    // If no settings exist, create default settings
+    if (!settings) {
+      const [newSettings] = await db
+        .insert(siteSettings)
+        .values({
+          headerTitle: "Nashoba Valley Winery",
+          headerSubtitle: "Experience the finest wines and dining",
+          headerImageUrl: null,
+        })
+        .returning();
+      return newSettings;
+    }
+    
+    return settings;
+  }
+
+  async updateSiteSettings(updates: Partial<InsertSiteSettings>): Promise<SiteSettings> {
+    // Get the current settings (or create if not exists)
+    const currentSettings = await this.getSiteSettings();
+    
+    // Update the settings
+    const [updatedSettings] = await db
+      .update(siteSettings)
+      .set({ ...updates, updatedAt: new Date() })
+      .where(eq(siteSettings.id, currentSettings.id))
+      .returning();
+    
+    return updatedSettings;
   }
 
   // Location operations

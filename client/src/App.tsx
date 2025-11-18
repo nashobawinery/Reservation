@@ -14,6 +14,7 @@ import AdminHome from "@/pages/admin-home";
 import AdminExperiences from "@/pages/admin-experiences";
 import AdminCalendar from "@/pages/admin-calendar";
 import AdminReservations from "@/pages/admin-reservations";
+import AdminSettings from "@/pages/admin-settings";
 import NotFound from "@/pages/not-found";
 
 function AdminLayout({ children }: { children: React.ReactNode }) {
@@ -63,6 +64,9 @@ function AppContent() {
         </Route>
         <Route path="/admin/reservations">
           <AdminLayout><AdminReservations /></AdminLayout>
+        </Route>
+        <Route path="/admin/settings">
+          <AdminLayout><AdminSettings /></AdminLayout>
         </Route>
         
         {/* 404 */}
