@@ -6,6 +6,15 @@ This is a full-stack reservation management system for Nashoba Valley Winery, Di
 
 The system supports both table-based reservations (for restaurants) and ticketed experiences (for tours and tastings), integrates with Stripe for payment processing, and provides a calendar-based view for tracking bookings.
 
+## Recent Changes
+
+**Table Management System (November 2025)**:
+- Enhanced `locationTables` schema with flexible capacity ranges (minCapacity/maxCapacity), alphanumeric table identifiers (max 5 chars), and table combination support via `combinableWith` array
+- Created idempotent seed script (`scripts/seed-locations.ts`) that populates three dining locations (J's Restaurant, The Knoll, The Pavilion) with initial tables
+- Built comprehensive admin UI (`client/src/pages/admin-locations.tsx`) for table CRUD operations with combined capacity display
+- Implemented server-side validation to filter invalid combinableWith IDs and prevent self-references
+- Schema validation enforces maxCapacity >= minCapacity to prevent invalid configurations
+
 ## User Preferences
 
 Preferred communication style: Simple, everyday language.
@@ -81,7 +90,12 @@ Preferred communication style: Simple, everyday language.
 - `reservations`: Customer bookings with status tracking
 - `timeSlots`: Available time slots for ticketed experiences
 - `locations`: Physical locations where experiences occur
-- `locationTables`: Table inventory for table-based reservations
+- `locationTables`: Table inventory for table-based reservations with:
+  - tableLabel (alphanumeric identifier, max 5 chars) for table identification (e.g., "1", "2A", "PT10")
+  - minCapacity and maxCapacity for flexible seating ranges (e.g., 2-4 people)
+  - combinableWith array storing table IDs that can be combined for larger parties
+  - Server-side validation ensures combinableWith IDs are valid, from same location, and prevent self-references
+  - Schema validation enforces maxCapacity >= minCapacity
 - `siteSettings`: Singleton table for dynamic header (title, subtitle, background image URL)
 
 *Reservation Types*:

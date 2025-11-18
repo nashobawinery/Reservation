@@ -3,7 +3,7 @@ import { createServer, type Server } from "http";
 import Stripe from "stripe";
 import { storage } from "./storage";
 import { setupAuth, isAuthenticated } from "./replitAuth";
-import { insertExperienceSchema, insertReservationSchema, insertLocationSchema, insertLocationTableSchema, insertSiteSettingsSchema } from "@shared/schema";
+import { insertExperienceSchema, insertReservationSchema, insertLocationSchema, insertLocationTableSchema, updateLocationTableSchema, insertSiteSettingsSchema } from "@shared/schema";
 import { ObjectStorageService, ObjectNotFoundError } from "./objectStorage";
 
 let stripe: Stripe | null = null;
@@ -200,7 +200,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.patch("/api/location-tables/:id", isAuthenticated, async (req, res) => {
     try {
-      const validated = insertLocationTableSchema.partial().parse(req.body);
+      const validated = updateLocationTableSchema.parse(req.body);
       
       // Validate combinableWith IDs if provided
       if (validated.combinableWith) {

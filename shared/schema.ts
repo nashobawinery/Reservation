@@ -88,7 +88,7 @@ export const locationTables = pgTable("location_tables", {
   updatedAt: timestamp("updated_at").defaultNow(),
 });
 
-export const insertLocationTableSchema = createInsertSchema(locationTables).omit({
+const baseLocationTableSchema = createInsertSchema(locationTables).omit({
   id: true,
   createdAt: true,
   updatedAt: true,
@@ -96,12 +96,32 @@ export const insertLocationTableSchema = createInsertSchema(locationTables).omit
   tableLabel: z.string().max(5).regex(/^[a-zA-Z0-9]+$/, "Table label must be alphanumeric"),
   minCapacity: z.number().min(1, "Minimum capacity must be at least 1"),
   maxCapacity: z.number().min(1, "Maximum capacity must be at least 1"),
-}).refine(data => data.maxCapacity >= data.minCapacity, {
-  message: "Maximum capacity must be greater than or equal to minimum capacity",
-  path: ["maxCapacity"],
 });
 
+export const insertLocationTableSchema = baseLocationTableSchema.refine(
+  data => data.maxCapacity >= data.minCapacity,
+  {
+    message: "Maximum capacity must be greater than or equal to minimum capacity",
+    path: ["maxCapacity"],
+  }
+);
+
+export const updateLocationTableSchema = baseLocationTableSchema.partial().refine(
+  data => {
+    // Only validate if both fields are present
+    if (data.maxCapacity !== undefined && data.minCapacity !== undefined) {
+      return data.maxCapacity >= data.minCapacity;
+    }
+    return true;
+  },
+  {
+    message: "Maximum capacity must be greater than or equal to minimum capacity",
+    path: ["maxCapacity"],
+  }
+);
+
 export type InsertLocationTable = z.infer<typeof insertLocationTableSchema>;
+export type UpdateLocationTable = z.infer<typeof updateLocationTableSchema>;
 export type LocationTable = typeof locationTables.$inferSelect;
 
 // Experiences table (Winery Tours, J's Restaurant, etc.)
