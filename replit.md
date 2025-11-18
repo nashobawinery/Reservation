@@ -72,7 +72,11 @@ Preferred communication style: Simple, everyday language.
 
 *Core Entities*:
 - `users`: Admin users with Replit Auth integration
-- `experiences`: Bookable offerings (tours, tastings, dining) with shortDescription (200 chars) and longDescription (1000 chars) fields
+- `experiences`: Bookable offerings (tours, tastings, dining) with:
+  - shortDescription (200 chars) and longDescription (1000 chars) fields
+  - primaryImageKey and secondaryImageKey for uploaded images
+  - showPrice boolean flag to control price visibility on public pages
+  - imageUrl for fallback/external image URLs
 - `reservations`: Customer bookings with status tracking
 - `timeSlots`: Available time slots for ticketed experiences
 - `locations`: Physical locations where experiences occur
@@ -116,6 +120,18 @@ Preferred communication style: Simple, everyday language.
 - Replit-specific plugins for development mode (cartographer, dev banner, runtime error overlay)
 - Disabled in production builds
 
+**Object Storage**: Replit Object Storage for experience images
+- Bucket: repl-default-bucket-6b080261-2593-47fe-be8f-2665903406d8
+- Upload via Uppy v4 file uploader with drag-and-drop support
+- ACL policy enforcement (admin-owned, public visibility)
+- Environment variables: `PUBLIC_OBJECT_SEARCH_PATHS`, `PRIVATE_OBJECT_DIR`, `DEFAULT_OBJECT_STORAGE_BUCKET_ID`
+- Images served via `/objects/...` URLs with proper cache headers
+
 **Asset Management**:
+- Experience images stored in object storage (primary and secondary images)
 - Static images stored in `attached_assets/generated_images/`
 - Vite alias configuration for image imports
+
+**File Upload Dependencies**:
+- Uppy v4 packages: @uppy/core, @uppy/dashboard, @uppy/aws-s3, @uppy/react
+- Optional peer dependencies: @uppy/drag-drop, @uppy/file-input, @uppy/progress-bar, @uppy/status-bar
