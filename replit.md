@@ -72,12 +72,12 @@ Preferred communication style: Simple, everyday language.
 
 *Core Entities*:
 - `users`: Admin users with Replit Auth integration
-- `experiences`: Bookable offerings (tours, tastings, dining)
+- `experiences`: Bookable offerings (tours, tastings, dining) with shortDescription (200 chars) and longDescription (1000 chars) fields
 - `reservations`: Customer bookings with status tracking
 - `timeSlots`: Available time slots for ticketed experiences
 - `locations`: Physical locations where experiences occur
 - `locationTables`: Table inventory for table-based reservations
-- `siteSettings`: Customizable header content and branding
+- `siteSettings`: Singleton table for dynamic header (title, subtitle, background image URL)
 
 *Reservation Types*:
 - Table-based: For restaurants requiring table assignments
