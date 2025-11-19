@@ -3,7 +3,19 @@ import { createServer, type Server } from "http";
 import Stripe from "stripe";
 import { storage } from "./storage";
 import { setupAuth, isAuthenticated } from "./replitAuth";
-import { insertExperienceSchema, insertReservationSchema, insertLocationSchema, insertLocationTableSchema, updateLocationTableSchema, insertSiteSettingsSchema } from "@shared/schema";
+import { 
+  insertExperienceSchema, 
+  insertReservationSchema, 
+  insertLocationSchema, 
+  insertLocationTableSchema, 
+  updateLocationTableSchema, 
+  insertSiteSettingsSchema,
+  insertMealPeriodSchema,
+  insertOperatingHoursSchema,
+  insertFlowControlSchema,
+  insertTurnTimeSettingsSchema,
+  updateTurnTimeSettingsSchema
+} from "@shared/schema";
 import { ObjectStorageService, ObjectNotFoundError } from "./objectStorage";
 
 let stripe: Stripe | null = null;
@@ -232,6 +244,220 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json({ success: true });
     } catch (error: any) {
       res.status(500).json({ message: "Failed to delete table: " + error.message });
+    }
+  });
+
+  // Meal period routes (read public, write admin only)
+  app.get("/api/locations/:locationId/meal-periods", async (req, res) => {
+    try {
+      const mealPeriods = await storage.getMealPeriodsByLocation(req.params.locationId);
+      res.json(mealPeriods);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch meal periods: " + error.message });
+    }
+  });
+
+  app.get("/api/meal-periods", async (req, res) => {
+    try {
+      const mealPeriods = await storage.getAllMealPeriods();
+      res.json(mealPeriods);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch all meal periods: " + error.message });
+    }
+  });
+
+  app.post("/api/meal-periods", isAuthenticated, async (req, res) => {
+    try {
+      const validated = insertMealPeriodSchema.parse(req.body);
+      const mealPeriod = await storage.createMealPeriod(validated);
+      res.json(mealPeriod);
+    } catch (error: any) {
+      res.status(400).json({ message: "Failed to create meal period: " + error.message });
+    }
+  });
+
+  app.patch("/api/meal-periods/:id", isAuthenticated, async (req, res) => {
+    try {
+      const validated = insertMealPeriodSchema.partial().parse(req.body);
+      const mealPeriod = await storage.updateMealPeriod(req.params.id, validated);
+      if (!mealPeriod) {
+        return res.status(404).json({ message: "Meal period not found" });
+      }
+      res.json(mealPeriod);
+    } catch (error: any) {
+      res.status(400).json({ message: "Failed to update meal period: " + error.message });
+    }
+  });
+
+  app.delete("/api/meal-periods/:id", isAuthenticated, async (req, res) => {
+    try {
+      await storage.deleteMealPeriod(req.params.id);
+      res.json({ success: true });
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to delete meal period: " + error.message });
+    }
+  });
+
+  // Operating hours routes (read public, write admin only)
+  app.get("/api/meal-periods/:mealPeriodId/operating-hours", async (req, res) => {
+    try {
+      const hours = await storage.getOperatingHoursByMealPeriod(req.params.mealPeriodId);
+      res.json(hours);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch operating hours: " + error.message });
+    }
+  });
+
+  app.get("/api/operating-hours", async (req, res) => {
+    try {
+      const hours = await storage.getAllOperatingHours();
+      res.json(hours);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch all operating hours: " + error.message });
+    }
+  });
+
+  app.post("/api/operating-hours", isAuthenticated, async (req, res) => {
+    try {
+      const validated = insertOperatingHoursSchema.parse(req.body);
+      const hours = await storage.createOperatingHours(validated);
+      res.json(hours);
+    } catch (error: any) {
+      res.status(400).json({ message: "Failed to create operating hours: " + error.message });
+    }
+  });
+
+  app.post("/api/operating-hours/bulk", isAuthenticated, async (req, res) => {
+    try {
+      const validated = req.body.map((item: any) => insertOperatingHoursSchema.parse(item));
+      const hours = await storage.createMultipleOperatingHours(validated);
+      res.json(hours);
+    } catch (error: any) {
+      res.status(400).json({ message: "Failed to create operating hours: " + error.message });
+    }
+  });
+
+  app.patch("/api/operating-hours/:id", isAuthenticated, async (req, res) => {
+    try {
+      const validated = insertOperatingHoursSchema.partial().parse(req.body);
+      const hours = await storage.updateOperatingHours(req.params.id, validated);
+      if (!hours) {
+        return res.status(404).json({ message: "Operating hours not found" });
+      }
+      res.json(hours);
+    } catch (error: any) {
+      res.status(400).json({ message: "Failed to update operating hours: " + error.message });
+    }
+  });
+
+  app.delete("/api/operating-hours/:id", isAuthenticated, async (req, res) => {
+    try {
+      await storage.deleteOperatingHours(req.params.id);
+      res.json({ success: true });
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to delete operating hours: " + error.message });
+    }
+  });
+
+  // Flow control routes (read public, write admin only)
+  app.get("/api/locations/:locationId/flow-controls", async (req, res) => {
+    try {
+      const flowControls = await storage.getFlowControlsByLocation(req.params.locationId);
+      res.json(flowControls);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch flow controls: " + error.message });
+    }
+  });
+
+  app.get("/api/flow-controls", async (req, res) => {
+    try {
+      const flowControls = await storage.getAllFlowControls();
+      res.json(flowControls);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch all flow controls: " + error.message });
+    }
+  });
+
+  app.post("/api/flow-controls", isAuthenticated, async (req, res) => {
+    try {
+      const validated = insertFlowControlSchema.parse(req.body);
+      const flowControl = await storage.createFlowControl(validated);
+      res.json(flowControl);
+    } catch (error: any) {
+      res.status(400).json({ message: "Failed to create flow control: " + error.message });
+    }
+  });
+
+  app.patch("/api/flow-controls/:id", isAuthenticated, async (req, res) => {
+    try {
+      const validated = insertFlowControlSchema.partial().parse(req.body);
+      const flowControl = await storage.updateFlowControl(req.params.id, validated);
+      if (!flowControl) {
+        return res.status(404).json({ message: "Flow control not found" });
+      }
+      res.json(flowControl);
+    } catch (error: any) {
+      res.status(400).json({ message: "Failed to update flow control: " + error.message });
+    }
+  });
+
+  app.delete("/api/flow-controls/:id", isAuthenticated, async (req, res) => {
+    try {
+      await storage.deleteFlowControl(req.params.id);
+      res.json({ success: true });
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to delete flow control: " + error.message });
+    }
+  });
+
+  // Turn time settings routes (read public, write admin only)
+  app.get("/api/locations/:locationId/turn-times", async (req, res) => {
+    try {
+      const turnTimes = await storage.getTurnTimeSettingsByLocation(req.params.locationId);
+      res.json(turnTimes);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch turn times: " + error.message });
+    }
+  });
+
+  app.get("/api/turn-times", async (req, res) => {
+    try {
+      const turnTimes = await storage.getAllTurnTimeSettings();
+      res.json(turnTimes);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch all turn times: " + error.message });
+    }
+  });
+
+  app.post("/api/turn-times", isAuthenticated, async (req, res) => {
+    try {
+      const validated = insertTurnTimeSettingsSchema.parse(req.body);
+      const turnTime = await storage.createTurnTimeSettings(validated);
+      res.json(turnTime);
+    } catch (error: any) {
+      res.status(400).json({ message: "Failed to create turn time: " + error.message });
+    }
+  });
+
+  app.patch("/api/turn-times/:id", isAuthenticated, async (req, res) => {
+    try {
+      const validated = updateTurnTimeSettingsSchema.parse(req.body);
+      const turnTime = await storage.updateTurnTimeSettings(req.params.id, validated);
+      if (!turnTime) {
+        return res.status(404).json({ message: "Turn time not found" });
+      }
+      res.json(turnTime);
+    } catch (error: any) {
+      res.status(400).json({ message: "Failed to update turn time: " + error.message });
+    }
+  });
+
+  app.delete("/api/turn-times/:id", isAuthenticated, async (req, res) => {
+    try {
+      await storage.deleteTurnTimeSettings(req.params.id);
+      res.json({ success: true });
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to delete turn time: " + error.message });
     }
   });
 

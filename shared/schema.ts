@@ -212,3 +212,112 @@ export const insertReservationSchema = createInsertSchema(reservations).omit({
 
 export type InsertReservation = z.infer<typeof insertReservationSchema>;
 export type Reservation = typeof reservations.$inferSelect;
+
+// Meal periods (breakfast, lunch, dinner, brunch) for each location
+export const mealPeriods = pgTable("meal_periods", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  locationId: varchar("location_id").notNull().references(() => locations.id, { onDelete: 'cascade' }),
+  name: text("name").notNull(), // 'breakfast' | 'lunch' | 'dinner' | 'brunch'
+  startTime: text("start_time").notNull(), // "07:00"
+  endTime: text("end_time").notNull(), // "11:00"
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+export const insertMealPeriodSchema = createInsertSchema(mealPeriods).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export type InsertMealPeriod = z.infer<typeof insertMealPeriodSchema>;
+export type MealPeriod = typeof mealPeriods.$inferSelect;
+
+// Operating hours: which days each meal period is available
+export const operatingHours = pgTable("operating_hours", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  mealPeriodId: varchar("meal_period_id").notNull().references(() => mealPeriods.id, { onDelete: 'cascade' }),
+  dayOfWeek: integer("day_of_week").notNull(), // 0 = Sunday, 6 = Saturday
+  isOpen: boolean("is_open").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertOperatingHoursSchema = createInsertSchema(operatingHours).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertOperatingHours = z.infer<typeof insertOperatingHoursSchema>;
+export type OperatingHours = typeof operatingHours.$inferSelect;
+
+// Flow controls: pacing rules to manage reservation flow
+export const flowControls = pgTable("flow_controls", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  locationId: varchar("location_id").notNull().references(() => locations.id, { onDelete: 'cascade' }),
+  mealPeriodId: varchar("meal_period_id").references(() => mealPeriods.id, { onDelete: 'set null' }), // Optional: apply to specific meal period
+  intervalMinutes: integer("interval_minutes").notNull().default(15), // Time window size (typically 15 minutes)
+  maxCoversPerInterval: integer("max_covers_per_interval").notNull(), // Max guests per time window
+  maxDailyCovers: integer("max_daily_covers"), // Optional: max guests per day
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+export const insertFlowControlSchema = createInsertSchema(flowControls).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export type InsertFlowControl = z.infer<typeof insertFlowControlSchema>;
+export type FlowControl = typeof flowControls.$inferSelect;
+
+// Turn time settings: expected dining duration by party size and meal period
+export const turnTimeSettings = pgTable("turn_time_settings", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  locationId: varchar("location_id").notNull().references(() => locations.id, { onDelete: 'cascade' }),
+  mealPeriodId: varchar("meal_period_id").references(() => mealPeriods.id, { onDelete: 'set null' }), // Optional: different times for lunch vs dinner
+  minPartySize: integer("min_party_size").notNull(), // e.g., 1
+  maxPartySize: integer("max_party_size").notNull(), // e.g., 2 (for 1-2 people)
+  durationMinutes: integer("duration_minutes").notNull(), // Expected dining time (e.g., 90)
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+const baseTurnTimeSettingsSchema = createInsertSchema(turnTimeSettings).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+}).extend({
+  minPartySize: z.number().min(1, "Minimum party size must be at least 1"),
+  maxPartySize: z.number().min(1, "Maximum party size must be at least 1"),
+  durationMinutes: z.number().min(15, "Duration must be at least 15 minutes"),
+});
+
+export const insertTurnTimeSettingsSchema = baseTurnTimeSettingsSchema.refine(
+  data => data.maxPartySize >= data.minPartySize,
+  {
+    message: "Maximum party size must be greater than or equal to minimum party size",
+    path: ["maxPartySize"],
+  }
+);
+
+export const updateTurnTimeSettingsSchema = baseTurnTimeSettingsSchema.partial().refine(
+  data => {
+    // Only validate if both fields are present
+    if (data.maxPartySize !== undefined && data.minPartySize !== undefined) {
+      return data.maxPartySize >= data.minPartySize;
+    }
+    return true;
+  },
+  {
+    message: "Maximum party size must be greater than or equal to minimum party size",
+    path: ["maxPartySize"],
+  }
+);
+
+export type InsertTurnTimeSettings = z.infer<typeof insertTurnTimeSettingsSchema>;
+export type UpdateTurnTimeSettings = z.infer<typeof updateTurnTimeSettingsSchema>;
+export type TurnTimeSettings = typeof turnTimeSettings.$inferSelect;

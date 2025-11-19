@@ -6,6 +6,10 @@ import {
   locations,
   locationTables,
   siteSettings,
+  mealPeriods,
+  operatingHours,
+  flowControls,
+  turnTimeSettings,
   type User,
   type UpsertUser,
   type Experience,
@@ -20,6 +24,14 @@ import {
   type InsertLocationTable,
   type SiteSettings,
   type InsertSiteSettings,
+  type MealPeriod,
+  type InsertMealPeriod,
+  type OperatingHours,
+  type InsertOperatingHours,
+  type FlowControl,
+  type InsertFlowControl,
+  type TurnTimeSettings,
+  type InsertTurnTimeSettings,
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, and, desc, sql, count, inArray } from "drizzle-orm";
@@ -67,6 +79,38 @@ export interface IStorage {
   getReservation(id: string): Promise<Reservation | undefined>;
   createReservation(reservation: InsertReservation): Promise<Reservation>;
   updateReservation(id: string, updates: Partial<InsertReservation>): Promise<Reservation | undefined>;
+  
+  // Meal period operations
+  getMealPeriodsByLocation(locationId: string): Promise<MealPeriod[]>;
+  getAllMealPeriods(): Promise<MealPeriod[]>;
+  getMealPeriod(id: string): Promise<MealPeriod | undefined>;
+  createMealPeriod(mealPeriod: InsertMealPeriod): Promise<MealPeriod>;
+  updateMealPeriod(id: string, mealPeriod: Partial<InsertMealPeriod>): Promise<MealPeriod | undefined>;
+  deleteMealPeriod(id: string): Promise<void>;
+  
+  // Operating hours operations
+  getOperatingHoursByMealPeriod(mealPeriodId: string): Promise<OperatingHours[]>;
+  getAllOperatingHours(): Promise<OperatingHours[]>;
+  createOperatingHours(hours: InsertOperatingHours): Promise<OperatingHours>;
+  createMultipleOperatingHours(hours: InsertOperatingHours[]): Promise<OperatingHours[]>;
+  updateOperatingHours(id: string, hours: Partial<InsertOperatingHours>): Promise<OperatingHours | undefined>;
+  deleteOperatingHours(id: string): Promise<void>;
+  
+  // Flow control operations
+  getFlowControlsByLocation(locationId: string): Promise<FlowControl[]>;
+  getAllFlowControls(): Promise<FlowControl[]>;
+  getFlowControl(id: string): Promise<FlowControl | undefined>;
+  createFlowControl(flowControl: InsertFlowControl): Promise<FlowControl>;
+  updateFlowControl(id: string, flowControl: Partial<InsertFlowControl>): Promise<FlowControl | undefined>;
+  deleteFlowControl(id: string): Promise<void>;
+  
+  // Turn time settings operations
+  getTurnTimeSettingsByLocation(locationId: string): Promise<TurnTimeSettings[]>;
+  getAllTurnTimeSettings(): Promise<TurnTimeSettings[]>;
+  getTurnTimeSettings(id: string): Promise<TurnTimeSettings | undefined>;
+  createTurnTimeSettings(settings: InsertTurnTimeSettings): Promise<TurnTimeSettings>;
+  updateTurnTimeSettings(id: string, settings: Partial<InsertTurnTimeSettings>): Promise<TurnTimeSettings | undefined>;
+  deleteTurnTimeSettings(id: string): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -314,6 +358,134 @@ export class DatabaseStorage implements IStorage {
       .where(eq(reservations.id, id))
       .returning();
     return reservation;
+  }
+
+  // Meal period operations
+  async getMealPeriodsByLocation(locationId: string): Promise<MealPeriod[]> {
+    return await db.select().from(mealPeriods).where(eq(mealPeriods.locationId, locationId));
+  }
+
+  async getAllMealPeriods(): Promise<MealPeriod[]> {
+    return await db.select().from(mealPeriods);
+  }
+
+  async getMealPeriod(id: string): Promise<MealPeriod | undefined> {
+    const [mealPeriod] = await db.select().from(mealPeriods).where(eq(mealPeriods.id, id));
+    return mealPeriod;
+  }
+
+  async createMealPeriod(mealPeriodData: InsertMealPeriod): Promise<MealPeriod> {
+    const [mealPeriod] = await db.insert(mealPeriods).values(mealPeriodData).returning();
+    return mealPeriod;
+  }
+
+  async updateMealPeriod(id: string, mealPeriodData: Partial<InsertMealPeriod>): Promise<MealPeriod | undefined> {
+    const [mealPeriod] = await db
+      .update(mealPeriods)
+      .set({ ...mealPeriodData, updatedAt: new Date() })
+      .where(eq(mealPeriods.id, id))
+      .returning();
+    return mealPeriod;
+  }
+
+  async deleteMealPeriod(id: string): Promise<void> {
+    await db.delete(mealPeriods).where(eq(mealPeriods.id, id));
+  }
+
+  // Operating hours operations
+  async getOperatingHoursByMealPeriod(mealPeriodId: string): Promise<OperatingHours[]> {
+    return await db.select().from(operatingHours).where(eq(operatingHours.mealPeriodId, mealPeriodId));
+  }
+
+  async getAllOperatingHours(): Promise<OperatingHours[]> {
+    return await db.select().from(operatingHours);
+  }
+
+  async createOperatingHours(hoursData: InsertOperatingHours): Promise<OperatingHours> {
+    const [hours] = await db.insert(operatingHours).values(hoursData).returning();
+    return hours;
+  }
+
+  async createMultipleOperatingHours(hoursData: InsertOperatingHours[]): Promise<OperatingHours[]> {
+    if (hoursData.length === 0) return [];
+    return await db.insert(operatingHours).values(hoursData).returning();
+  }
+
+  async updateOperatingHours(id: string, hoursData: Partial<InsertOperatingHours>): Promise<OperatingHours | undefined> {
+    const [hours] = await db
+      .update(operatingHours)
+      .set(hoursData)
+      .where(eq(operatingHours.id, id))
+      .returning();
+    return hours;
+  }
+
+  async deleteOperatingHours(id: string): Promise<void> {
+    await db.delete(operatingHours).where(eq(operatingHours.id, id));
+  }
+
+  // Flow control operations
+  async getFlowControlsByLocation(locationId: string): Promise<FlowControl[]> {
+    return await db.select().from(flowControls).where(eq(flowControls.locationId, locationId));
+  }
+
+  async getAllFlowControls(): Promise<FlowControl[]> {
+    return await db.select().from(flowControls);
+  }
+
+  async getFlowControl(id: string): Promise<FlowControl | undefined> {
+    const [flowControl] = await db.select().from(flowControls).where(eq(flowControls.id, id));
+    return flowControl;
+  }
+
+  async createFlowControl(flowControlData: InsertFlowControl): Promise<FlowControl> {
+    const [flowControl] = await db.insert(flowControls).values(flowControlData).returning();
+    return flowControl;
+  }
+
+  async updateFlowControl(id: string, flowControlData: Partial<InsertFlowControl>): Promise<FlowControl | undefined> {
+    const [flowControl] = await db
+      .update(flowControls)
+      .set({ ...flowControlData, updatedAt: new Date() })
+      .where(eq(flowControls.id, id))
+      .returning();
+    return flowControl;
+  }
+
+  async deleteFlowControl(id: string): Promise<void> {
+    await db.delete(flowControls).where(eq(flowControls.id, id));
+  }
+
+  // Turn time settings operations
+  async getTurnTimeSettingsByLocation(locationId: string): Promise<TurnTimeSettings[]> {
+    return await db.select().from(turnTimeSettings).where(eq(turnTimeSettings.locationId, locationId));
+  }
+
+  async getAllTurnTimeSettings(): Promise<TurnTimeSettings[]> {
+    return await db.select().from(turnTimeSettings);
+  }
+
+  async getTurnTimeSettings(id: string): Promise<TurnTimeSettings | undefined> {
+    const [settings] = await db.select().from(turnTimeSettings).where(eq(turnTimeSettings.id, id));
+    return settings;
+  }
+
+  async createTurnTimeSettings(settingsData: InsertTurnTimeSettings): Promise<TurnTimeSettings> {
+    const [settings] = await db.insert(turnTimeSettings).values(settingsData).returning();
+    return settings;
+  }
+
+  async updateTurnTimeSettings(id: string, settingsData: Partial<InsertTurnTimeSettings>): Promise<TurnTimeSettings | undefined> {
+    const [settings] = await db
+      .update(turnTimeSettings)
+      .set({ ...settingsData, updatedAt: new Date() })
+      .where(eq(turnTimeSettings.id, id))
+      .returning();
+    return settings;
+  }
+
+  async deleteTurnTimeSettings(id: string): Promise<void> {
+    await db.delete(turnTimeSettings).where(eq(turnTimeSettings.id, id));
   }
 }
 
