@@ -80,6 +80,7 @@ export interface IStorage {
   // Reservation operations
   getReservations(): Promise<Reservation[]>;
   getReservation(id: string): Promise<Reservation | undefined>;
+  getReservationsByLocationAndDate(locationId: string, dateStr: string): Promise<Reservation[]>;
   createReservation(reservation: InsertReservation): Promise<Reservation>;
   updateReservation(id: string, updates: Partial<InsertReservation>): Promise<Reservation | undefined>;
   
@@ -361,6 +362,19 @@ export class DatabaseStorage implements IStorage {
   async getReservation(id: string): Promise<Reservation | undefined> {
     const [reservation] = await db.select().from(reservations).where(eq(reservations.id, id));
     return reservation;
+  }
+
+  async getReservationsByLocationAndDate(locationId: string, dateStr: string): Promise<Reservation[]> {
+    return await db
+      .select()
+      .from(reservations)
+      .where(
+        and(
+          eq(reservations.locationId, locationId),
+          sql`DATE(${reservations.reservationDate}) = ${dateStr}`,
+          notInArray(reservations.status, ['cancelled'])
+        )
+      );
   }
 
   async createReservation(reservationData: InsertReservation): Promise<Reservation> {

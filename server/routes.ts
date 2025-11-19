@@ -594,6 +594,54 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.post("/api/private-events/check-conflicts", isAuthenticated, async (req, res) => {
+    try {
+      const { locationId, mealPeriodId, date, startTime, endTime, excludeEventId } = req.body;
+      
+      if (!locationId || !date || !startTime || !endTime) {
+        return res.status(400).json({ message: "Missing required fields" });
+      }
+
+      // Normalize times
+      const normalizedStartTime = normalizeTime(startTime)!;
+      const normalizedEndTime = normalizeTime(endTime)!;
+      
+      // Get all reservations for this location on this date
+      const allReservations = await storage.getReservationsByLocationAndDate(locationId, date);
+      
+      // Filter reservations that overlap with the private event time range
+      const conflictingReservations = allReservations.filter((reservation: typeof allReservations[0]) => {
+        // Skip if no reservation time
+        if (!reservation.reservationTime) return false;
+        
+        // If mealPeriodId is specified, we could additionally filter by meal period
+        // but for now, check all reservations in the time range
+        
+        const resTime = reservation.reservationTime;
+        
+        // Check if reservation time falls within the private event time range
+        // or if the reservation's duration overlaps with the private event
+        return resTime >= normalizedStartTime && resTime < normalizedEndTime;
+      });
+      
+      res.json({
+        hasConflicts: conflictingReservations.length > 0,
+        conflictCount: conflictingReservations.length,
+        conflicts: conflictingReservations.map((r: typeof conflictingReservations[0]) => ({
+          id: r.id,
+          customerName: r.customerName,
+          customerEmail: r.customerEmail,
+          time: r.reservationTime,
+          partySize: r.partySize || r.ticketQuantity,
+          experienceName: r.experienceId, // Will need to join with experiences if we want name
+        })),
+      });
+    } catch (error: any) {
+      console.error("Error checking conflicts:", error);
+      res.status(500).json({ message: "Failed to check conflicts: " + error.message });
+    }
+  });
+
   app.post("/api/private-events", isAuthenticated, async (req, res) => {
     try {
       const validated = insertPrivateEventSchema.parse(req.body);
