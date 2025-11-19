@@ -162,7 +162,43 @@ export const insertExperienceSchema = createInsertSchema(experiences).omit({
   price: z.string().optional().nullable(),
   shortDescription: z.string().max(200).optional().nullable(),
   longDescription: z.string().max(1000).optional().nullable(),
-});
+}).refine(
+  data => {
+    // If external, require externalUrl
+    if (data.isExternal) {
+      return !!data.externalUrl && data.externalUrl.trim().length > 0;
+    }
+    return true;
+  },
+  {
+    message: "External URL is required for external experiences",
+    path: ["externalUrl"],
+  }
+).refine(
+  data => {
+    // If internal (not external), require locationId
+    if (!data.isExternal) {
+      return !!data.locationId;
+    }
+    return true;
+  },
+  {
+    message: "Location is required for internal bookings",
+    path: ["locationId"],
+  }
+).refine(
+  data => {
+    // If internal (not external), require reservationType
+    if (!data.isExternal) {
+      return !!data.reservationType;
+    }
+    return true;
+  },
+  {
+    message: "Reservation type is required for internal bookings",
+    path: ["reservationType"],
+  }
+);
 
 export type InsertExperience = z.infer<typeof insertExperienceSchema>;
 export type Experience = typeof experiences.$inferSelect;

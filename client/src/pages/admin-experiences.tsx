@@ -275,6 +275,10 @@ function ExperienceForm({ experience, onSuccess }: { experience: Experience | nu
   const [uploadingPrimary, setUploadingPrimary] = useState(false);
   const [uploadingSecondary, setUploadingSecondary] = useState(false);
 
+  const { data: locations } = useQuery<{ id: string; name: string; isActive: boolean }[]>({
+    queryKey: ["/api/locations"],
+  });
+
   const form = useForm<InsertExperience>({
     resolver: zodResolver(insertExperienceSchema),
     defaultValues: experience ? {
@@ -282,6 +286,7 @@ function ExperienceForm({ experience, onSuccess }: { experience: Experience | nu
       shortDescription: experience.shortDescription || "",
       longDescription: experience.longDescription || "",
       imageUrl: experience.imageUrl || "",
+      locationId: experience.locationId || undefined,
       isExternal: experience.isExternal,
       externalUrl: experience.externalUrl || "",
       reservationType: experience.reservationType || undefined,
@@ -295,6 +300,7 @@ function ExperienceForm({ experience, onSuccess }: { experience: Experience | nu
       shortDescription: "",
       longDescription: "",
       imageUrl: "",
+      locationId: undefined,
       isExternal: false,
       externalUrl: "",
       reservationType: undefined,
@@ -782,6 +788,34 @@ function ExperienceForm({ experience, onSuccess }: { experience: Experience | nu
           />
         ) : (
           <>
+            <FormField
+              control={form.control}
+              name="locationId"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Location *</FormLabel>
+                  <Select onValueChange={field.onChange} value={field.value || ""}>
+                    <FormControl>
+                      <SelectTrigger data-testid="select-location">
+                        <SelectValue placeholder="Select location" />
+                      </SelectTrigger>
+                    </FormControl>
+                    <SelectContent>
+                      {locations?.filter(l => l.isActive).map((location) => (
+                        <SelectItem key={location.id} value={location.id}>
+                          {location.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <FormDescription>
+                    Required for internal bookings - this location's settings will determine availability
+                  </FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
             <FormField
               control={form.control}
               name="reservationType"
