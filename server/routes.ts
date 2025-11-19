@@ -14,9 +14,14 @@ import {
   insertOperatingHoursSchema,
   insertFlowControlSchema,
   insertTurnTimeSettingsSchema,
-  updateTurnTimeSettingsSchema
+  updateTurnTimeSettingsSchema,
+  timeSlots,
+  reservations,
+  locationTables
 } from "@shared/schema";
 import { ObjectStorageService, ObjectNotFoundError } from "./objectStorage";
+import { db } from "./db";
+import { eq, and, sql, not, inArray } from "drizzle-orm";
 
 let stripe: Stripe | null = null;
 
@@ -26,6 +31,18 @@ if (process.env.STRIPE_SECRET_KEY) {
   });
 } else {
   console.warn('WARNING: STRIPE_SECRET_KEY not set. Payment functionality will be disabled.');
+}
+
+function normalizeTime(time: string | undefined): string | undefined {
+  if (!time) return time;
+  
+  const hhmmMatch = time.match(/^([0-1]?[0-9]|2[0-3]):([0-5][0-9])$/);
+  if (hhmmMatch) {
+    const hours = parseInt(hhmmMatch[1]).toString().padStart(2, '0');
+    return `${hours}:${hhmmMatch[2]}`;
+  }
+  
+  throw new Error(`Invalid time format: ${time}. Expected HH:MM format.`);
 }
 
 export async function registerRoutes(app: Express): Promise<Server> {
@@ -170,6 +187,40 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json({ success: true });
     } catch (error: any) {
       res.status(500).json({ message: "Failed to delete location: " + error.message });
+    }
+  });
+
+  // Get available reservation times for a location (public endpoint)
+  app.get("/api/locations/:locationId/available-times", async (req, res) => {
+    try {
+      const { locationId } = req.params;
+      const { date, partySize } = req.query;
+
+      if (!date || !partySize) {
+        return res.status(400).json({ message: "Missing required parameters: date and partySize" });
+      }
+
+      const partySizeNum = parseInt(partySize as string, 10);
+      if (isNaN(partySizeNum) || partySizeNum < 1) {
+        return res.status(400).json({ message: "partySize must be a positive number" });
+      }
+
+      // Validate date format (YYYY-MM-DD)
+      const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
+      if (!dateRegex.test(date as string)) {
+        return res.status(400).json({ message: "Date must be in YYYY-MM-DD format" });
+      }
+
+      const availableTimes = await storage.getAvailableReservationTimes(
+        locationId,
+        date as string,
+        partySizeNum
+      );
+
+      res.json(availableTimes);
+    } catch (error: any) {
+      console.error("Error fetching available times:", error);
+      res.status(500).json({ message: "Failed to fetch available times: " + error.message });
     }
   });
 
@@ -621,6 +672,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const validated = insertReservationSchema.parse(req.body);
       
+      // Normalize time format before any validation
+      validated.reservationTime = normalizeTime(validated.reservationTime);
+      
       // Validate reservation date is always required
       if (!validated.reservationDate) {
         return res.status(400).json({ message: "Reservation date is required" });
@@ -631,8 +685,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const hasTickets = validated.ticketQuantity != null && validated.ticketQuantity > 0;
       const hasPartySize = validated.partySize != null && validated.partySize > 0;
       
+      let reservation;
+      
       if (hasPayment || hasTickets) {
-        // Ticketed event
+        // Ticketed event - Perform entire check-and-insert in ONE transaction
         if (!hasTickets) {
           return res.status(400).json({ message: "Ticket quantity is required for ticketed events" });
         }
@@ -643,33 +699,155 @@ export async function registerRoutes(app: Express): Promise<Server> {
           return res.status(400).json({ message: "Time slot is required for ticketed events" });
         }
 
-        // Check capacity for ticketed events (use string directly to avoid timezone issues)
-        const availability = await storage.getTimeSlotAvailability(validated.timeSlotId, validated.reservationDate);
-        
-        if (availability.available < validated.ticketQuantity) {
-          return res.status(400).json({ 
-            message: `Only ${availability.available} tickets available for this time slot. Requested: ${validated.ticketQuantity}`,
-            available: availability.available,
-            requested: validated.ticketQuantity
-          });
-        }
+        // Perform entire check-and-insert in ONE transaction to prevent race conditions
+        reservation = await db.transaction(async (tx) => {
+          // Lock the time slot row
+          const timeSlot = await tx.select()
+            .from(timeSlots)
+            .where(eq(timeSlots.id, validated.timeSlotId!))
+            .for('update')
+            .limit(1);
+          
+          if (!timeSlot || timeSlot.length === 0) {
+            throw new Error("Time slot not found");
+          }
+          
+          // Count booked tickets with lock held
+          const result = await tx.select({ 
+            totalTickets: sql<number>`COALESCE(SUM(${reservations.ticketQuantity}), 0)` 
+          })
+          .from(reservations)
+          .where(
+            and(
+              eq(reservations.timeSlotId, validated.timeSlotId!),
+              sql`DATE(${reservations.reservationDate}) = ${validated.reservationDate}`,
+              not(eq(reservations.status, 'cancelled'))
+            )
+          );
+          
+          const booked = Number(result[0]?.totalTickets || 0);
+          const available = timeSlot[0].capacity - booked;
+          
+          if (available < validated.ticketQuantity!) {
+            throw new Error(`Only ${available} tickets available for this time slot. Requested: ${validated.ticketQuantity}`);
+          }
+          
+          // INSERT within the SAME transaction (lock still held)
+          const [newReservation] = await tx.insert(reservations)
+            .values({
+              ...validated,
+              reservationDate: new Date(validated.reservationDate),
+              status: 'pending',
+            })
+            .returning();
+          
+          return newReservation;
+        });
       } else {
-        // Table reservation
+        // Table reservation - Perform entire check-and-insert in ONE transaction
         if (!hasPartySize) {
           return res.status(400).json({ message: "Party size is required for table reservations" });
         }
+        
+        if (!validated.reservationTime) {
+          return res.status(400).json({ message: "Reservation time is required for table reservations" });
+        }
+        
+        if (!validated.locationId) {
+          return res.status(400).json({ message: "Location is required for table reservations" });
+        }
+        
+        // Perform entire check-and-insert in ONE transaction to prevent race conditions
+        reservation = await db.transaction(async (tx) => {
+          // Lock all active tables for the location
+          const availableTables = await tx.select()
+            .from(locationTables)
+            .where(and(
+              eq(locationTables.locationId, validated.locationId!),
+              eq(locationTables.isActive, true)
+            ))
+            .for('update');
+          
+          if (availableTables.length === 0) {
+            throw new Error("No tables configured for this location");
+          }
+          
+          // Get existing reservations with lock context
+          const existingReservations = await tx.select()
+            .from(reservations)
+            .where(and(
+              eq(reservations.locationId, validated.locationId!),
+              sql`DATE(${reservations.reservationDate}) = ${validated.reservationDate}`,
+              not(eq(reservations.status, 'cancelled'))
+            ));
+          
+          // Find a suitable table for the party size
+          // Check tables in order of capacity (smallest that fits)
+          const suitableTables = availableTables
+            .filter(t => t.minCapacity <= validated.partySize! && t.maxCapacity >= validated.partySize!)
+            .sort((a, b) => a.maxCapacity - b.maxCapacity);
+          
+          // Check each suitable table to see if it's available at the requested time
+          let suitableTable = null;
+          for (const table of suitableTables) {
+            const isTableBooked = existingReservations.some(r => 
+              r.tableId === table.id && r.reservationTime === validated.reservationTime
+            );
+            
+            if (!isTableBooked) {
+              suitableTable = table;
+              break;
+            }
+          }
+          
+          if (!suitableTable) {
+            throw new Error("SLOT_NO_LONGER_AVAILABLE");
+          }
+          
+          // INSERT within the SAME transaction (lock still held)
+          const [newReservation] = await tx.insert(reservations)
+            .values({
+              ...validated,
+              reservationDate: new Date(validated.reservationDate),
+              status: 'confirmed',
+              tableId: suitableTable.id,
+            })
+            .returning();
+          
+          return newReservation;
+        });
       }
       
-      // Auto-confirm table reservations (no payment required)
-      // Ticketed events stay pending until payment confirmed
-      const status = hasPayment ? 'pending' : 'confirmed';
-      
-      const reservation = await storage.createReservation({
-        ...validated,
-        status,
-      });
+      // Return the reservation (transaction is now committed with lock held throughout)
       res.status(201).json(reservation);
     } catch (error: any) {
+      // Handle specific error messages from transaction
+      if (error.message === "SLOT_NO_LONGER_AVAILABLE") {
+        return res.status(409).json({ 
+          message: "This time slot is no longer available. Please select a different time.",
+          code: "SLOT_NO_LONGER_AVAILABLE"
+        });
+      }
+      
+      // Check for unique constraint violations (PostgreSQL error code 23505)
+      if (error.code === '23505') {
+        // Table reservation constraint violation
+        if (error.constraint_name === 'idx_table_reservation_unique') {
+          return res.status(409).json({ 
+            message: "This table and time slot combination is no longer available. Please select a different time or refresh availability.",
+            code: "TABLE_ALREADY_BOOKED"
+          });
+        }
+        
+        // Ticketed event constraint violation
+        if (error.constraint_name === 'idx_ticketed_reservation_unique') {
+          return res.status(409).json({ 
+            message: "You have already booked this time slot for this date. Please select a different time.",
+            code: "DUPLICATE_BOOKING"
+          });
+        }
+      }
+      
       res.status(400).json({ message: "Failed to create reservation: " + error.message });
     }
   });

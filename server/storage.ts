@@ -34,7 +34,7 @@ import {
   type InsertTurnTimeSettings,
 } from "@shared/schema";
 import { db } from "./db";
-import { eq, and, desc, sql, count, inArray } from "drizzle-orm";
+import { eq, and, desc, sql, count, inArray, notInArray } from "drizzle-orm";
 
 export interface IStorage {
   // User operations (required for Replit Auth)
@@ -111,6 +111,9 @@ export interface IStorage {
   createTurnTimeSettings(settings: InsertTurnTimeSettings): Promise<TurnTimeSettings>;
   updateTurnTimeSettings(id: string, settings: Partial<InsertTurnTimeSettings>): Promise<TurnTimeSettings | undefined>;
   deleteTurnTimeSettings(id: string): Promise<void>;
+  
+  // Availability operations
+  getAvailableReservationTimes(locationId: string, dateStr: string, partySize: number): Promise<Array<{ time: string; available: boolean; mealPeriod: string; availableTableIds?: string[] }>>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -341,14 +344,25 @@ export class DatabaseStorage implements IStorage {
   }
 
   async createReservation(reservationData: InsertReservation): Promise<Reservation> {
-    // For MVP, capacity is managed at the admin level when creating time slots
-    // Future enhancement: Add real-time capacity checking based on reservationDate + reservationTime
+    // Normalize reservation time to ensure consistent format
+    if (reservationData.reservationTime) {
+      reservationData.reservationTime = this.normalizeTime(reservationData.reservationTime);
+    }
     
     const [reservation] = await db
       .insert(reservations)
       .values(reservationData)
       .returning();
     return reservation;
+  }
+
+  private normalizeTime(time: string): string {
+    const hhmmMatch = time.match(/^([0-1]?[0-9]|2[0-3]):([0-5][0-9])$/);
+    if (hhmmMatch) {
+      const hours = parseInt(hhmmMatch[1]).toString().padStart(2, '0');
+      return `${hours}:${hhmmMatch[2]}`;
+    }
+    throw new Error(`Invalid time format: ${time}. Expected HH:MM format.`);
   }
 
   async updateReservation(id: string, updates: Partial<InsertReservation>): Promise<Reservation | undefined> {
@@ -486,6 +500,361 @@ export class DatabaseStorage implements IStorage {
 
   async deleteTurnTimeSettings(id: string): Promise<void> {
     await db.delete(turnTimeSettings).where(eq(turnTimeSettings.id, id));
+  }
+
+  // Availability operations
+  async getAvailableReservationTimes(
+    locationId: string,
+    dateStr: string,
+    partySize: number
+  ): Promise<Array<{ time: string; available: boolean; mealPeriod: string; availableTableIds?: string[] }>> {
+    const date = new Date(dateStr);
+    const dayOfWeek = date.getDay();
+
+    // Get all tables for this location
+    const tables = await this.getLocationTablesByLocation(locationId);
+    const activeTables = tables.filter(t => t.isActive);
+
+    // Issue 3: Short-circuit if no tables configured
+    if (activeTables.length === 0) {
+      return [];
+    }
+
+    // Get turn time settings for this location
+    const turnTimesList = await this.getTurnTimeSettingsByLocation(locationId);
+    const activeTurnTimes = turnTimesList.filter(tt => tt.isActive);
+
+    // Issue 3: Short-circuit if no turn time settings configured
+    if (activeTurnTimes.length === 0) {
+      return [];
+    }
+
+    // Get meal periods for this location
+    const periods = await this.getMealPeriodsByLocation(locationId);
+    const activePeriods = periods.filter(p => p.isActive);
+
+    if (activePeriods.length === 0) {
+      return [];
+    }
+
+    // Get all operating hours for these meal periods
+    const allOperatingHours = await db
+      .select()
+      .from(operatingHours)
+      .where(inArray(operatingHours.mealPeriodId, activePeriods.map(p => p.id)));
+
+    // Get flow controls for this location
+    const flowControlsList = await this.getFlowControlsByLocation(locationId);
+    const activeFlowControls = flowControlsList.filter(fc => fc.isActive);
+
+    // Get all reservations for this date at this location (exclude cancelled)
+    const existingReservations = await db
+      .select()
+      .from(reservations)
+      .where(
+        and(
+          eq(reservations.locationId, locationId),
+          sql`DATE(${reservations.reservationDate}) = ${dateStr}`,
+          notInArray(reservations.status, ['cancelled'])
+        )
+      );
+
+    const availableSlots: Array<{ time: string; available: boolean; mealPeriod: string; availableTableIds?: string[] }> = [];
+
+    // Process each meal period
+    for (const period of activePeriods) {
+      // Check if this meal period is open on this day of week
+      const operatingHoursForPeriod = allOperatingHours.filter(
+        oh => oh.mealPeriodId === period.id && oh.dayOfWeek === dayOfWeek && oh.isOpen
+      );
+
+      let slots: string[] = [];
+
+      if (operatingHoursForPeriod.length === 0) {
+        // No specific operating hours for this day - use meal period defaults
+        slots.push(...this.generateTimeSlots(period.startTime, period.endTime));
+      } else {
+        // Use day-specific operating hours
+        for (const operatingHour of operatingHoursForPeriod) {
+          slots.push(...this.generateTimeSlots(operatingHour.startTime, operatingHour.endTime));
+        }
+      }
+
+      // Check availability for each generated time slot
+      for (const timeSlot of slots) {
+        const availabilityResult = this.isTimeSlotAvailable(
+          timeSlot,
+          dateStr,
+          partySize,
+          period,
+          activeFlowControls,
+          activeTurnTimes,
+          activeTables,
+          existingReservations
+        );
+
+        availableSlots.push({
+          time: timeSlot,
+          available: availabilityResult.available,
+          mealPeriod: period.name,
+          availableTableIds: availabilityResult.available ? availabilityResult.availableTableIds : undefined,
+        });
+      }
+    }
+
+    return availableSlots;
+  }
+
+  private generateTimeSlots(startTime: string, endTime: string): string[] {
+    const slots: string[] = [];
+    const [startHour, startMinute] = startTime.split(':').map(Number);
+    const [endHour, endMinute] = endTime.split(':').map(Number);
+
+    const startMinutes = startHour * 60 + startMinute;
+    const endMinutes = endHour * 60 + endMinute;
+
+    for (let minutes = startMinutes; minutes < endMinutes; minutes += 15) {
+      const hours = Math.floor(minutes / 60);
+      const mins = minutes % 60;
+      slots.push(`${hours.toString().padStart(2, '0')}:${mins.toString().padStart(2, '0')}`);
+    }
+
+    return slots;
+  }
+
+  private isTimeSlotAvailable(
+    timeSlot: string,
+    dateStr: string,
+    partySize: number,
+    mealPeriod: MealPeriod,
+    flowControls: FlowControl[],
+    turnTimes: TurnTimeSettings[],
+    tables: LocationTable[],
+    existingReservations: Reservation[]
+  ): { available: boolean; availableTableIds: string[] } {
+    // Issue 2: Get ALL applicable flow controls (not just first one)
+    const applicableFlowControls = flowControls.filter(
+      fc => !fc.mealPeriodId || fc.mealPeriodId === mealPeriod.id
+    );
+
+    if (applicableFlowControls.length > 0) {
+      // Issue 2: Apply the MOST RESTRICTIVE limit (minimum)
+      const minIntervalLimit = Math.min(...applicableFlowControls.map(fc => fc.maxCoversPerInterval));
+      
+      // Get the most restrictive daily limit (only from controls that have one set)
+      const controlsWithDailyLimit = applicableFlowControls.filter(fc => fc.maxDailyCovers !== null);
+      const minDailyLimit = controlsWithDailyLimit.length > 0 
+        ? Math.min(...controlsWithDailyLimit.map(fc => fc.maxDailyCovers!))
+        : null;
+
+      // Use the most restrictive interval minutes for checking overlaps
+      const minIntervalMinutes = Math.min(...applicableFlowControls.map(fc => fc.intervalMinutes));
+      
+      // Check interval covers using rolling window
+      const intervalStart = timeSlot;
+      const intervalEnd = this.addMinutes(timeSlot, minIntervalMinutes);
+      const intervalStartMinutes = this.timeToMinutes(intervalStart);
+      const intervalEndMinutes = this.timeToMinutes(intervalEnd);
+      
+      const coversInInterval = existingReservations.reduce((total, res) => {
+        if (res.reservationTime) {
+          // Calculate the end time of this existing reservation
+          const resTurnTime = this.getTurnTimeForPartySize(
+            res.partySize || 2,
+            mealPeriod.id,
+            turnTimes
+          );
+          const resEndTime = this.addMinutes(res.reservationTime, resTurnTime);
+          const resStartMinutes = this.timeToMinutes(res.reservationTime);
+          const resEndMinutes = this.timeToMinutes(resEndTime);
+          
+          // Check if reservation overlaps with the interval
+          if (resStartMinutes < intervalEndMinutes && resEndMinutes > intervalStartMinutes) {
+            return total + (res.partySize || 0);
+          }
+        }
+        return total;
+      }, 0);
+
+      if (coversInInterval + partySize > minIntervalLimit) {
+        return { available: false, availableTableIds: [] };
+      }
+
+      // Check daily covers if set
+      if (minDailyLimit !== null) {
+        const totalDailyCovers = existingReservations.reduce(
+          (total, res) => total + (res.partySize || 0),
+          0
+        );
+
+        if (totalDailyCovers + partySize > minDailyLimit) {
+          return { available: false, availableTableIds: [] };
+        }
+      }
+    }
+
+    // Issue 1: Check table availability and collect available table IDs
+    const turnTime = this.getTurnTimeForPartySize(partySize, mealPeriod.id, turnTimes);
+    
+    // Find suitable tables (single or combination)
+    const suitableTables = this.findSuitableTables(partySize, tables);
+    
+    if (suitableTables.length === 0) {
+      return { available: false, availableTableIds: [] };
+    }
+
+    // Issue 1: Collect all available table options
+    const availableTableIds: string[] = [];
+    
+    for (const tableOption of suitableTables) {
+      if (this.isTableOptionAvailable(tableOption, timeSlot, turnTime, existingReservations, turnTimes, mealPeriod.id)) {
+        // For single tables, add the table ID
+        // For combinations, add the first table ID (we'll assign this one and it implies the combination)
+        availableTableIds.push(tableOption[0].id);
+      }
+    }
+
+    if (availableTableIds.length === 0) {
+      return { available: false, availableTableIds: [] };
+    }
+
+    return { available: true, availableTableIds };
+  }
+
+  private addMinutes(time: string, minutes: number): string {
+    const [hours, mins] = time.split(':').map(Number);
+    const totalMinutes = hours * 60 + mins + minutes;
+    const newHours = Math.floor(totalMinutes / 60);
+    const newMins = totalMinutes % 60;
+    return `${newHours.toString().padStart(2, '0')}:${newMins.toString().padStart(2, '0')}`;
+  }
+
+  private timeToMinutes(time: string): number {
+    const [hours, minutes] = time.split(':').map(Number);
+    return hours * 60 + minutes;
+  }
+
+  private getTurnTimeForPartySize(
+    partySize: number,
+    mealPeriodId: string,
+    turnTimes: TurnTimeSettings[]
+  ): number {
+    // Find matching turn time setting
+    const setting = turnTimes.find(
+      tt =>
+        (!tt.mealPeriodId || tt.mealPeriodId === mealPeriodId) &&
+        partySize >= tt.minPartySize &&
+        partySize <= tt.maxPartySize
+    );
+
+    return setting?.durationMinutes || 90; // Default to 90 minutes
+  }
+
+  /**
+   * Find suitable tables for a given party size.
+   * 
+   * MVP LIMITATION: This implementation only returns single-table options.
+   * Table combinations are disabled to prevent double-booking issues where
+   * overlapping combinations could allow the same table to be booked multiple times.
+   * 
+   * FUTURE ENHANCEMENT: Add proper table combination tracking with:
+   * - Combination tracking in database to ensure atomic assignment
+   * - Advisory locks to prevent race conditions during combination booking
+   * - Proper validation that all tables in a combination remain available
+   */
+  private findSuitableTables(
+    partySize: number,
+    tables: LocationTable[]
+  ): Array<LocationTable[]> {
+    const suitableOptions: Array<LocationTable[]> = [];
+
+    // Only return single tables that can accommodate the party size
+    for (const table of tables) {
+      if (partySize >= table.minCapacity && partySize <= table.maxCapacity) {
+        suitableOptions.push([table]);
+      }
+    }
+
+    // TABLE COMBINATIONS DISABLED FOR MVP
+    // The following logic for table combinations has been commented out to prevent
+    // double-booking issues. It will be re-enabled in a future version with proper
+    // tracking and atomic assignment.
+    //
+    // for (const table of tables) {
+    //   if (table.combinableWith && table.combinableWith.length > 0) {
+    //     for (const otherTableId of table.combinableWith) {
+    //       const otherTable = tables.find(t => t.id === otherTableId);
+    //       if (otherTable) {
+    //         const combinedMin = table.minCapacity + otherTable.minCapacity;
+    //         const combinedMax = table.maxCapacity + otherTable.maxCapacity;
+    //         
+    //         if (partySize >= combinedMin && partySize <= combinedMax) {
+    //           const exists = suitableOptions.some(
+    //             opt =>
+    //               opt.length === 2 &&
+    //               ((opt[0].id === table.id && opt[1].id === otherTable.id) ||
+    //                (opt[0].id === otherTable.id && opt[1].id === table.id))
+    //           );
+    //           
+    //           if (!exists) {
+    //             suitableOptions.push([table, otherTable]);
+    //           }
+    //         }
+    //       }
+    //     }
+    //   }
+    // }
+
+    return suitableOptions;
+  }
+
+  private isTableOptionAvailable(
+    tableOption: LocationTable[],
+    timeSlot: string,
+    turnTime: number,
+    existingReservations: Reservation[],
+    turnTimeSettings: TurnTimeSettings[],
+    mealPeriodId: string
+  ): boolean {
+    const requestedStart = timeSlot;
+    const requestedEnd = this.addMinutes(timeSlot, turnTime);
+    const requestedStartMinutes = this.timeToMinutes(requestedStart);
+    const requestedEndMinutes = this.timeToMinutes(requestedEnd);
+
+    // Check if all tables in this option are available
+    for (const table of tableOption) {
+      // Find reservations for this table
+      const tableReservations = existingReservations.filter(
+        res => res.tableId === table.id && res.reservationTime
+      );
+
+      // Check for conflicts
+      for (const res of tableReservations) {
+        if (!res.reservationTime) continue;
+
+        const existingStart = res.reservationTime;
+        // Calculate actual turn time based on the existing reservation's party size
+        const resTurnTime = this.getTurnTimeForPartySize(
+          res.partySize || 2, // Use actual party size from reservation
+          mealPeriodId,
+          turnTimeSettings
+        );
+        const existingEnd = this.addMinutes(existingStart, resTurnTime);
+        const existingStartMinutes = this.timeToMinutes(existingStart);
+        const existingEndMinutes = this.timeToMinutes(existingEnd);
+
+        // Check for overlap using numerical comparison
+        if (
+          (requestedStartMinutes >= existingStartMinutes && requestedStartMinutes < existingEndMinutes) ||
+          (requestedEndMinutes > existingStartMinutes && requestedEndMinutes <= existingEndMinutes) ||
+          (requestedStartMinutes <= existingStartMinutes && requestedEndMinutes >= existingEndMinutes)
+        ) {
+          return false;
+        }
+      }
+    }
+
+    return true;
   }
 }
 

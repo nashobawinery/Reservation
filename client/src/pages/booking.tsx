@@ -30,13 +30,21 @@ type BookingFormValues = z.infer<typeof bookingFormSchema>;
 
 type TimeSlotWithAvailability = TimeSlot & { available?: number; booked?: number };
 
+type AvailableTimeSlot = {
+  time: string;
+  available: boolean;
+  mealPeriod: string;
+};
+
 export default function Booking() {
   const { id } = useParams();
   const [, navigate] = useLocation();
   const { toast } = useToast();
   const [selectedDate, setSelectedDate] = useState<Date>();
   const [selectedTimeSlotId, setSelectedTimeSlotId] = useState<string>();
+  const [selectedTableTime, setSelectedTableTime] = useState<string>();
   const [availableSlotsForDay, setAvailableSlotsForDay] = useState<TimeSlotWithAvailability[]>([]);
+  const [availableTableTimes, setAvailableTableTimes] = useState<AvailableTimeSlot[]>([]);
   const [loadingAvailability, setLoadingAvailability] = useState(false);
 
   const { data: experience, isLoading: experienceLoading } = useQuery<Experience>({
@@ -60,7 +68,7 @@ export default function Booking() {
     },
   });
 
-  // Fetch availability when date changes
+  // Fetch availability for ticketed events when date changes
   useEffect(() => {
     const fetchAvailability = async () => {
       if (selectedDate && timeSlots) {
@@ -97,6 +105,42 @@ export default function Booking() {
     fetchAvailability();
   }, [selectedDate, timeSlots, selectedTimeSlotId]);
 
+  // Fetch availability for table reservations when date or party size changes
+  useEffect(() => {
+    const fetchTableAvailability = async () => {
+      if (selectedDate && experience?.reservationType === 'table' && experience.locationId) {
+        const partySize = form.getValues('partySize') || 2;
+        setLoadingAvailability(true);
+        
+        try {
+          const response = await fetch(
+            `/api/locations/${experience.locationId}/available-times?date=${format(selectedDate, "yyyy-MM-dd")}&partySize=${partySize}`
+          );
+          
+          if (response.ok) {
+            const times = await response.json();
+            setAvailableTableTimes(times);
+            
+            // Reset selected time if it's not available
+            if (selectedTableTime && !times.some((t: AvailableTimeSlot) => t.time === selectedTableTime && t.available)) {
+              setSelectedTableTime(undefined);
+            }
+          } else {
+            console.error("Failed to fetch table availability");
+            setAvailableTableTimes([]);
+          }
+        } catch (error) {
+          console.error("Error fetching table availability:", error);
+          setAvailableTableTimes([]);
+        } finally {
+          setLoadingAvailability(false);
+        }
+      }
+    };
+    
+    fetchTableAvailability();
+  }, [selectedDate, experience, form.watch('partySize'), selectedTableTime]);
+
   const createReservationMutation = useMutation({
     mutationFn: async (data: BookingFormValues) => {
       if (!experience || !selectedDate) {
@@ -107,11 +151,14 @@ export default function Booking() {
 
       const reservationData = {
         experienceId: experience.id,
+        locationId: experience.locationId || null,
         customerName: data.customerName,
         customerEmail: data.customerEmail,
         customerPhone: data.customerPhone || null,
         reservationDate: format(selectedDate, "yyyy-MM-dd"),
-        reservationTime: selectedSlot?.time || null,
+        reservationTime: experience.reservationType === 'ticketed' 
+          ? (selectedSlot?.time || null)
+          : (selectedTableTime || null),
         timeSlotId: selectedTimeSlotId || null,
         partySize: experience.reservationType === 'table' ? data.partySize : null,
         ticketQuantity: experience.reservationType === 'ticketed' ? data.ticketQuantity : null,
@@ -197,6 +244,15 @@ export default function Booking() {
       toast({
         title: "Please select a time",
         description: "A time slot is required for ticketed events",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    if (experience?.reservationType === 'table' && !selectedTableTime) {
+      toast({
+        title: "Please select a time",
+        description: "A reservation time is required",
         variant: "destructive",
       });
       return;
@@ -289,12 +345,10 @@ export default function Booking() {
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <CalendarIcon className="w-5 h-5" />
-                Select {isTicketed ? 'Date & Time' : 'Date'}
+                Select Date & Time
               </CardTitle>
               <CardDescription>
-                {isTicketed
-                  ? 'Choose your preferred date and available time slot'
-                  : 'Choose your reservation date'}
+                Choose your preferred date and available time slot
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-6">
@@ -347,6 +401,44 @@ export default function Booking() {
                   ) : (
                     <p className="text-sm text-muted-foreground">
                       No time slots available for this date
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {!isTicketed && selectedDate && (
+                <div className="space-y-2">
+                  <label className="text-sm font-medium">Reservation Time</label>
+                  {loadingAvailability ? (
+                    <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Checking availability...
+                    </div>
+                  ) : availableTableTimes.length > 0 ? (
+                    <Select value={selectedTableTime} onValueChange={setSelectedTableTime}>
+                      <SelectTrigger data-testid="select-table-time">
+                        <SelectValue placeholder="Select a time" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {availableTableTimes.map((slot, index) => (
+                          <SelectItem 
+                            key={`${slot.time}-${index}`} 
+                            value={slot.time}
+                            disabled={!slot.available}
+                          >
+                            <div className="flex items-center justify-between w-full gap-4">
+                              <span>{slot.time}</span>
+                              <span className={`text-xs ${!slot.available ? 'text-destructive' : 'text-muted-foreground'}`}>
+                                {slot.mealPeriod} {!slot.available ? '(Full)' : ''}
+                              </span>
+                            </div>
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      No times available for this date and party size
                     </p>
                   )}
                 </div>
