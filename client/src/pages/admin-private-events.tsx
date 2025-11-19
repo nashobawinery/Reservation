@@ -311,9 +311,27 @@ interface PrivateEventDialogProps {
   defaultLocationId?: string;
 }
 
+interface ConflictData {
+  id: string;
+  customerName: string;
+  customerEmail: string;
+  time: string;
+  partySize: number;
+  experienceName: string;
+}
+
+interface ConflictResponse {
+  hasConflicts: boolean;
+  conflictCount: number;
+  conflicts: ConflictData[];
+}
+
 function PrivateEventDialog({ open, onOpenChange, event, locations, mealPeriods, defaultLocationId }: PrivateEventDialogProps) {
   const { toast } = useToast();
   const isEditing = !!event;
+  const [conflicts, setConflicts] = useState<ConflictData[]>([]);
+  const [showConflictDialog, setShowConflictDialog] = useState(false);
+  const [pendingData, setPendingData] = useState<InsertPrivateEvent | null>(null);
 
   const form = useForm<InsertPrivateEvent>({
     resolver: zodResolver(insertPrivateEventSchema),
@@ -396,12 +414,57 @@ function PrivateEventDialog({ open, onOpenChange, event, locations, mealPeriods,
     },
   });
 
-  const onSubmit = (data: InsertPrivateEvent) => {
-    if (isEditing) {
-      updateMutation.mutate(data);
-    } else {
-      createMutation.mutate(data);
+  const checkConflicts = async (data: InsertPrivateEvent): Promise<ConflictResponse> => {
+    try {
+      const response = await fetch(
+        `/api/private-events/check-conflicts?locationId=${data.locationId}&date=${data.date}&startTime=${data.startTime}&endTime=${data.endTime}${data.mealPeriodId ? `&mealPeriodId=${data.mealPeriodId}` : ''}`
+      );
+      if (!response.ok) {
+        throw new Error("Failed to check conflicts");
+      }
+      return await response.json();
+    } catch (error) {
+      console.error("Error checking conflicts:", error);
+      return { hasConflicts: false, conflictCount: 0, conflicts: [] };
     }
+  };
+
+  const onSubmit = async (data: InsertPrivateEvent) => {
+    // Check for conflicts before submitting
+    const conflictResponse = await checkConflicts(data);
+    
+    if (conflictResponse.hasConflicts) {
+      // Show conflict dialog
+      setConflicts(conflictResponse.conflicts);
+      setPendingData(data);
+      setShowConflictDialog(true);
+    } else {
+      // No conflicts, proceed with submission
+      if (isEditing) {
+        updateMutation.mutate(data);
+      } else {
+        createMutation.mutate(data);
+      }
+    }
+  };
+
+  const confirmBookingWithConflicts = () => {
+    if (pendingData) {
+      if (isEditing) {
+        updateMutation.mutate(pendingData);
+      } else {
+        createMutation.mutate(pendingData);
+      }
+      setShowConflictDialog(false);
+      setPendingData(null);
+      setConflicts([]);
+    }
+  };
+
+  const cancelBooking = () => {
+    setShowConflictDialog(false);
+    setPendingData(null);
+    setConflicts([]);
   };
 
   const selectedLocationId = form.watch("locationId");
@@ -597,6 +660,51 @@ function PrivateEventDialog({ open, onOpenChange, event, locations, mealPeriods,
           </form>
         </Form>
       </DialogContent>
+
+      {/* Conflict Warning Dialog */}
+      <AlertDialog open={showConflictDialog} onOpenChange={setShowConflictDialog}>
+        <AlertDialogContent className="max-w-2xl">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Existing Reservations Found</AlertDialogTitle>
+            <AlertDialogDescription>
+              There are {conflicts.length} existing reservation{conflicts.length !== 1 ? 's' : ''} during this time period. 
+              Booking this private event will close the location, potentially affecting these guests.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          
+          <div className="max-h-60 overflow-y-auto space-y-2 my-4">
+            {conflicts.map((conflict) => (
+              <Card key={conflict.id}>
+                <CardContent className="p-4">
+                  <div className="grid grid-cols-2 gap-2 text-sm">
+                    <div>
+                      <span className="font-medium">Guest:</span> {conflict.customerName}
+                    </div>
+                    <div>
+                      <span className="font-medium">Email:</span> {conflict.customerEmail}
+                    </div>
+                    <div>
+                      <span className="font-medium">Time:</span> {conflict.time}
+                    </div>
+                    <div>
+                      <span className="font-medium">Party Size:</span> {conflict.partySize}
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={cancelBooking} data-testid="button-cancel-conflict">
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction onClick={confirmBookingWithConflicts} data-testid="button-confirm-conflict">
+              Book Anyway
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Dialog>
   );
 }
