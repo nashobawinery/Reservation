@@ -3,6 +3,7 @@ import { createServer, type Server } from "http";
 import Stripe from "stripe";
 import { storage } from "./storage";
 import { setupAuth, isAuthenticated } from "./replitAuth";
+import { sendEmail, generateReservationConfirmationEmail, generateReservationCancellationEmail } from "./email";
 import { 
   insertExperienceSchema, 
   insertReservationSchema, 
@@ -927,6 +928,45 @@ export async function registerRoutes(app: Express): Promise<Server> {
           return newReservation;
         });
       }
+      
+      // Send confirmation email asynchronously (don't block the response)
+      (async () => {
+        try {
+          // Validate required email data
+          if (!reservation.customerEmail || !reservation.customerName) {
+            console.log("Skipping confirmation email - missing customer email or name");
+            return;
+          }
+          
+          // Fetch experience and location data with proper error handling
+          const experience = reservation.experienceId 
+            ? await storage.getExperience(reservation.experienceId)
+            : undefined;
+          const location = reservation.locationId 
+            ? await storage.getLocation(reservation.locationId)
+            : undefined;
+          
+          const emailData = generateReservationConfirmationEmail({
+            reservation,
+            experience,
+            location,
+            guestName: reservation.customerName,
+            guestEmail: reservation.customerEmail,
+          });
+          
+          await sendEmail(
+            reservation.customerEmail,
+            emailData.subject,
+            emailData.html,
+            emailData.text
+          );
+          
+          console.log(`Confirmation email sent to ${reservation.customerEmail} for reservation ${reservation.id}`);
+        } catch (emailError) {
+          console.error("Failed to send confirmation email:", emailError);
+          // Don't fail the reservation if email fails
+        }
+      })();
       
       // Return the reservation (transaction is now committed with lock held throughout)
       res.status(201).json(reservation);
