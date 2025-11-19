@@ -113,7 +113,8 @@ export interface IStorage {
   deleteTurnTimeSettings(id: string): Promise<void>;
   
   // Availability operations
-  getAvailableReservationTimes(locationId: string, dateStr: string, partySize: number): Promise<Array<{ time: string; available: boolean; mealPeriod: string; availableTableIds?: string[] }>>;
+  getAvailableReservationTimes(locationId: string, dateStr: string, partySize: number): Promise<Array<{ time: string; available: boolean; mealPeriod: string; availableTableIds?: string[]; reason?: string }>>;
+  getMaximumAvailablePartySize(locationId: string, dateStr: string): Promise<{ maxPartySize: number; reason?: string }>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -507,7 +508,7 @@ export class DatabaseStorage implements IStorage {
     locationId: string,
     dateStr: string,
     partySize: number
-  ): Promise<Array<{ time: string; available: boolean; mealPeriod: string; availableTableIds?: string[] }>> {
+  ): Promise<Array<{ time: string; available: boolean; mealPeriod: string; availableTableIds?: string[]; reason?: string }>> {
     const date = new Date(dateStr);
     const dayOfWeek = date.getDay();
 
@@ -559,7 +560,7 @@ export class DatabaseStorage implements IStorage {
         )
       );
 
-    const availableSlots: Array<{ time: string; available: boolean; mealPeriod: string; availableTableIds?: string[] }> = [];
+    const availableSlots: Array<{ time: string; available: boolean; mealPeriod: string; availableTableIds?: string[]; reason?: string }> = [];
 
     // Process each meal period
     for (const period of activePeriods) {
@@ -597,11 +598,182 @@ export class DatabaseStorage implements IStorage {
           available: availabilityResult.available,
           mealPeriod: period.name,
           availableTableIds: availabilityResult.available ? availabilityResult.availableTableIds : undefined,
+          reason: availabilityResult.reason,
         });
       }
     }
 
     return availableSlots;
+  }
+
+  async getMaximumAvailablePartySize(locationId: string, dateStr: string): Promise<{ maxPartySize: number; reason?: string }> {
+    const date = new Date(dateStr);
+    const dayOfWeek = date.getDay();
+
+    // Get all active tables for this location, sorted by priority (desc) then capacity (desc)
+    const tables = await this.getLocationTablesByLocation(locationId);
+    const activeTables = tables.filter(t => t.isActive).sort((a, b) => {
+      // Sort by priority descending, then by maxCapacity descending
+      if (b.priority !== a.priority) {
+        return b.priority - a.priority;
+      }
+      return b.maxCapacity - a.maxCapacity;
+    });
+
+    if (activeTables.length === 0) {
+      return { maxPartySize: 0, reason: 'No tables configured for this location' };
+    }
+
+    // Get turn time settings, meal periods, operating hours, and flow controls
+    const turnTimesList = await this.getTurnTimeSettingsByLocation(locationId);
+    const activeTurnTimes = turnTimesList.filter(tt => tt.isActive);
+    
+    const periods = await this.getMealPeriodsByLocation(locationId);
+    const activePeriods = periods.filter(p => p.isActive);
+
+    if (activePeriods.length === 0) {
+      return { maxPartySize: 0, reason: 'No meal periods configured for this location' };
+    }
+
+    // Get all operating hours for these meal periods
+    const allOperatingHours = await db
+      .select()
+      .from(operatingHours)
+      .where(inArray(operatingHours.mealPeriodId, activePeriods.map(p => p.id)));
+
+    const flowControlsList = await this.getFlowControlsByLocation(locationId);
+    const activeFlowControls = flowControlsList.filter(fc => fc.isActive);
+
+    // Get existing reservations for this date (exclude cancelled)
+    const existingReservations = await db
+      .select()
+      .from(reservations)
+      .where(
+        and(
+          eq(reservations.locationId, locationId),
+          sql`DATE(${reservations.reservationDate}) = ${dateStr}`,
+          notInArray(reservations.status, ['cancelled'])
+        )
+      );
+
+    // Check daily covers limit first
+    const controlsWithDailyLimit = activeFlowControls.filter(fc => fc.maxDailyCovers !== null);
+    if (controlsWithDailyLimit.length > 0) {
+      const minDailyLimit = Math.min(...controlsWithDailyLimit.map(fc => fc.maxDailyCovers!));
+      const totalDailyCovers = existingReservations.reduce(
+        (total, res) => total + (res.partySize || 0),
+        0
+      );
+      const remainingDailyCapacity = minDailyLimit - totalDailyCovers;
+
+      if (remainingDailyCapacity <= 0) {
+        return { 
+          maxPartySize: 0, 
+          reason: `Daily reservation limit reached (${totalDailyCovers}/${minDailyLimit} covers)` 
+        };
+      }
+    }
+
+    // Check each meal period and find the maximum party size that could be accommodated
+    // by checking actual table availability across all time slots
+    let maxAvailablePartySize = 0;
+
+    for (const period of activePeriods) {
+      // Check if this meal period is open on this day of week
+      const operatingHoursForPeriod = allOperatingHours.filter(
+        oh => oh.mealPeriodId === period.id && oh.dayOfWeek === dayOfWeek && oh.isOpen
+      );
+
+      // Generate time slots - use meal period hours as default when no operating hours specified
+      const slots = this.generateTimeSlots(period.startTime, period.endTime);
+
+      // For each time slot, check what's the maximum party size we can accommodate
+      for (const timeSlot of slots) {
+        const maxForThisSlot = this.getMaxPartySizeForTimeSlot(
+          timeSlot,
+          dateStr,
+          period,
+          activeFlowControls,
+          activeTurnTimes,
+          activeTables,
+          existingReservations
+        );
+
+        maxAvailablePartySize = Math.max(maxAvailablePartySize, maxForThisSlot);
+      }
+    }
+
+    // Apply daily limit cap if applicable (single check at the end)
+    const controlsWithDailyLimit2 = activeFlowControls.filter(fc => fc.maxDailyCovers !== null);
+    if (controlsWithDailyLimit2.length > 0) {
+      const minDailyLimit = Math.min(...controlsWithDailyLimit2.map(fc => fc.maxDailyCovers!));
+      const totalDailyCovers = existingReservations.reduce(
+        (total, res) => total + (res.partySize || 0),
+        0
+      );
+      const remainingDailyCapacity = minDailyLimit - totalDailyCovers;
+      
+      if (remainingDailyCapacity < maxAvailablePartySize) {
+        return { 
+          maxPartySize: remainingDailyCapacity,
+          reason: `Limited by remaining daily capacity (${remainingDailyCapacity} of ${minDailyLimit} daily covers available)`
+        };
+      }
+    }
+
+    if (maxAvailablePartySize === 0) {
+      return { maxPartySize: 0, reason: 'All tables are booked for this date' };
+    }
+
+    return { maxPartySize: maxAvailablePartySize };
+  }
+
+  private getMaxPartySizeForTimeSlot(
+    timeSlot: string,
+    dateStr: string,
+    mealPeriod: MealPeriod,
+    flowControls: FlowControl[],
+    turnTimes: TurnTimeSettings[],
+    tables: LocationTable[],
+    existingReservations: Reservation[]
+  ): number {
+    // Try party sizes from largest to smallest table capacity
+    const maxCapacity = Math.max(...tables.map(t => t.maxCapacity));
+    
+    for (let partySize = maxCapacity; partySize >= 1; partySize--) {
+      const result = this.isTimeSlotAvailable(
+        timeSlot,
+        dateStr,
+        partySize,
+        mealPeriod,
+        flowControls,
+        turnTimes,
+        tables,
+        existingReservations
+      );
+
+      if (result.available) {
+        return partySize;
+      }
+    }
+
+    return 0; // No availability for any party size at this time slot
+  }
+
+  private calculateMaxPartySizeFromCombinations(tables: LocationTable[]): number {
+    // Find the maximum capacity possible by combining tables
+    let maxCombinedCapacity = 0;
+
+    for (const table of tables) {
+      if (table.combinableWith && table.combinableWith.length > 0) {
+        // Calculate total capacity of this table + all its combinable partners
+        const combinableTables = tables.filter(t => table.combinableWith.includes(t.id));
+        const totalCapacity = table.maxCapacity + combinableTables.reduce((sum, t) => sum + t.maxCapacity, 0);
+        maxCombinedCapacity = Math.max(maxCombinedCapacity, totalCapacity);
+      }
+    }
+
+    return maxCombinedCapacity;
   }
 
   private generateTimeSlots(startTime: string, endTime: string): string[] {
@@ -630,7 +802,7 @@ export class DatabaseStorage implements IStorage {
     turnTimes: TurnTimeSettings[],
     tables: LocationTable[],
     existingReservations: Reservation[]
-  ): { available: boolean; availableTableIds: string[] } {
+  ): { available: boolean; availableTableIds: string[]; reason?: string } {
     // Issue 2: Get ALL applicable flow controls (not just first one)
     const applicableFlowControls = flowControls.filter(
       fc => !fc.mealPeriodId || fc.mealPeriodId === mealPeriod.id
@@ -676,7 +848,11 @@ export class DatabaseStorage implements IStorage {
       }, 0);
 
       if (coversInInterval + partySize > minIntervalLimit) {
-        return { available: false, availableTableIds: [] };
+        return { 
+          available: false, 
+          availableTableIds: [], 
+          reason: `Interval limit reached (${coversInInterval + partySize}/${minIntervalLimit} covers for ${minIntervalMinutes}-minute period)`
+        };
       }
 
       // Check daily covers if set
@@ -687,7 +863,11 @@ export class DatabaseStorage implements IStorage {
         );
 
         if (totalDailyCovers + partySize > minDailyLimit) {
-          return { available: false, availableTableIds: [] };
+          return { 
+            available: false, 
+            availableTableIds: [], 
+            reason: `Daily reservation limit reached (${totalDailyCovers + partySize}/${minDailyLimit} covers)`
+          };
         }
       }
     }
@@ -699,7 +879,12 @@ export class DatabaseStorage implements IStorage {
     const suitableTables = this.findSuitableTables(partySize, tables);
     
     if (suitableTables.length === 0) {
-      return { available: false, availableTableIds: [] };
+      const maxTableCapacity = Math.max(...tables.map(t => t.maxCapacity));
+      return { 
+        available: false, 
+        availableTableIds: [], 
+        reason: `No tables can accommodate ${partySize} guests (largest table seats ${maxTableCapacity})`
+      };
     }
 
     // Issue 1: Collect all available table options
@@ -714,7 +899,11 @@ export class DatabaseStorage implements IStorage {
     }
 
     if (availableTableIds.length === 0) {
-      return { available: false, availableTableIds: [] };
+      return { 
+        available: false, 
+        availableTableIds: [], 
+        reason: `All tables for ${partySize} guests are booked at this time`
+      };
     }
 
     return { available: true, availableTableIds };

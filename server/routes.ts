@@ -224,6 +224,34 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Get maximum available party size for a location and date (public endpoint)
+  app.get("/api/locations/:locationId/max-party-size", async (req, res) => {
+    try {
+      const { locationId } = req.params;
+      const { date } = req.query;
+
+      if (!date) {
+        return res.status(400).json({ message: "Missing required parameter: date" });
+      }
+
+      // Validate date format (YYYY-MM-DD)
+      const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
+      if (!dateRegex.test(date as string)) {
+        return res.status(400).json({ message: "Date must be in YYYY-MM-DD format" });
+      }
+
+      const result = await storage.getMaximumAvailablePartySize(
+        locationId,
+        date as string
+      );
+
+      res.json(result);
+    } catch (error: any) {
+      console.error("Error fetching max party size:", error);
+      res.status(500).json({ message: "Failed to fetch maximum party size: " + error.message });
+    }
+  });
+
   // Location table routes (read public, write admin only)
   app.get("/api/locations/:locationId/tables", async (req, res) => {
     try {
