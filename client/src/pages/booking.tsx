@@ -73,6 +73,9 @@ export default function Booking() {
     },
   });
 
+  // Watch party size for table reservations
+  const watchedPartySize = form.watch('partySize');
+
   // Fetch availability for ticketed events when date changes
   useEffect(() => {
     const fetchAvailability = async () => {
@@ -149,7 +152,7 @@ export default function Booking() {
     };
     
     fetchTableAvailability();
-  }, [selectedDate, experience, form.watch('partySize'), selectedTableTime]);
+  }, [selectedDate, experience, watchedPartySize]);
 
   const createReservationMutation = useMutation({
     mutationFn: async (data: BookingFormValues) => {

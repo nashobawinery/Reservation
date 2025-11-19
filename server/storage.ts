@@ -744,8 +744,8 @@ export class DatabaseStorage implements IStorage {
       const hasAnyAvailableSlot = availableSlots.some(slot => slot.available);
       
       // Priority order: Private Event > Closed > Fully Booked
-      if (hasAnyPrivateEventBlocking && availableSlots.length === 0) {
-        // All periods blocked by private events
+      if (hasAnyPrivateEventBlocking) {
+        // Any period blocked by private events - show message as notice
         messageToReturn = { privateEventMessage: customMessages.privateEventMessage };
       } else if (!hasAnyOpenPeriod) {
         // Location is closed (no operating hours indicate open for this day)
@@ -754,7 +754,7 @@ export class DatabaseStorage implements IStorage {
         // Location is open but fully booked (or zero slots due to configuration)
         messageToReturn = { fullyBookedMessage: customMessages.fullyBookedMessage };
       }
-      // Otherwise: has available slots, return no message
+      // Otherwise: has available slots and no blocking events, return no message
     }
 
     return {
