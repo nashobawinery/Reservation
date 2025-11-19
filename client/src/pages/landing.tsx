@@ -117,7 +117,7 @@ function ExperienceCard({ experience }: { experience: Experience }) {
 
   const handleReservation = () => {
     if (experience.isExternal && experience.externalUrl) {
-      window.open(experience.externalUrl, '_blank');
+      window.open(experience.externalUrl, '_blank', 'noopener,noreferrer');
     }
   };
 

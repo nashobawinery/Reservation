@@ -8,6 +8,16 @@ The system supports both table-based reservations (for restaurants) and ticketed
 
 ## Recent Changes
 
+**Internal vs External Experience System (November 2025)**:
+- Implemented dual-mode experience system supporting both internal bookings and external platform integrations (e.g., OpenTable, Toasttab)
+- Enhanced schema validation to enforce: internal experiences require `locationId` + `reservationType`, external experiences require valid `externalUrl`
+- Added URL validation using Zod's `.url()` method to prevent malformed external links
+- Updated admin UI to conditionally show/hide fields based on `isExternal` toggle (location selector for internal, URL input for external)
+- Implemented security measures: all external links use `noopener,noreferrer` flags to prevent reverse-tabnabbing attacks
+- Added popup blocker fallback: booking page provides alternate link if popup is blocked
+- Landing page opens external URLs in new tabs; booking page shows redirect interface for direct navigation to external experiences
+- System prevents misconfiguration: experiences cannot be created without required fields based on their type
+
 **Flow Control System (November 2025)**:
 - Implemented comprehensive flow control infrastructure with four interconnected tables: `mealPeriods`, `operatingHours`, `flowControls`, and `turnTimeSettings`
 - Built admin UI (`client/src/pages/admin-flow-settings.tsx`) with tabbed interface for managing meal periods, operating hours, flow controls, and turn time settings

@@ -162,9 +162,10 @@ export const insertExperienceSchema = createInsertSchema(experiences).omit({
   price: z.string().optional().nullable(),
   shortDescription: z.string().max(200).optional().nullable(),
   longDescription: z.string().max(1000).optional().nullable(),
+  externalUrl: z.string().url("Please enter a valid URL (e.g., https://example.com)").optional().nullable().or(z.literal("")),
 }).refine(
   data => {
-    // If external, require externalUrl
+    // If external, require valid externalUrl
     if (data.isExternal) {
       return !!data.externalUrl && data.externalUrl.trim().length > 0;
     }

@@ -309,11 +309,16 @@ export default function Booking() {
             </p>
             <div className="flex flex-col gap-2">
               <Button 
-                onClick={() => window.open(experience.externalUrl!, '_blank')}
+                onClick={() => window.open(experience.externalUrl!, '_blank', 'noopener,noreferrer')}
                 data-testid="button-open-external"
               >
                 Open Reservation Page
                 <ExternalLink className="w-4 h-4 ml-2" />
+              </Button>
+              <Button variant="outline" asChild data-testid="button-copy-link">
+                <a href={experience.externalUrl!} target="_blank" rel="noopener noreferrer">
+                  Copy Link & Visit Manually
+                </a>
               </Button>
               <Button variant="outline" asChild data-testid="button-back-home">
                 <Link href="/">Return Home</Link>
