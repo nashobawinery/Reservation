@@ -669,6 +669,76 @@ function ExperienceForm({ experience, onSuccess }: { experience: Experience | nu
           </div>
         </div>
 
+        <div className="space-y-4 rounded-md border p-4">
+          <div>
+            <h3 className="text-sm font-medium mb-2">Custom Messages</h3>
+            <p className="text-sm text-muted-foreground mb-4">Set custom messages to display when reservations are unavailable</p>
+          </div>
+
+          <FormField
+            control={form.control}
+            name="closedMessage"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Location Closed Message</FormLabel>
+                <FormControl>
+                  <Textarea
+                    placeholder="Sorry, we're closed on Mondays and Tuesdays"
+                    {...field}
+                    value={field.value || ""}
+                    data-testid="input-closed-message"
+                    rows={2}
+                  />
+                </FormControl>
+                <FormDescription>Message displayed when the location is closed</FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <FormField
+            control={form.control}
+            name="fullyBookedMessage"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Fully Booked Message</FormLabel>
+                <FormControl>
+                  <Textarea
+                    placeholder="All reservations are taken for this date. Please check the waitlist."
+                    {...field}
+                    value={field.value || ""}
+                    data-testid="input-fully-booked-message"
+                    rows={2}
+                  />
+                </FormControl>
+                <FormDescription>Message displayed when all time slots are fully booked</FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <FormField
+            control={form.control}
+            name="privateEventMessage"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Private Event Message</FormLabel>
+                <FormControl>
+                  <Textarea
+                    placeholder="Closed for a private event"
+                    {...field}
+                    value={field.value || ""}
+                    data-testid="input-private-event-message"
+                    rows={2}
+                  />
+                </FormControl>
+                <FormDescription>Message displayed when a private event is scheduled</FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+        </div>
+
         <FormField
           control={form.control}
           name="isExternal"

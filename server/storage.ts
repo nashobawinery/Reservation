@@ -10,6 +10,7 @@ import {
   operatingHours,
   flowControls,
   turnTimeSettings,
+  privateEvents,
   type User,
   type UpsertUser,
   type Experience,
@@ -32,6 +33,8 @@ import {
   type InsertFlowControl,
   type TurnTimeSettings,
   type InsertTurnTimeSettings,
+  type PrivateEvent,
+  type InsertPrivateEvent,
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, and, desc, sql, count, inArray, notInArray } from "drizzle-orm";
@@ -111,6 +114,15 @@ export interface IStorage {
   createTurnTimeSettings(settings: InsertTurnTimeSettings): Promise<TurnTimeSettings>;
   updateTurnTimeSettings(id: string, settings: Partial<InsertTurnTimeSettings>): Promise<TurnTimeSettings | undefined>;
   deleteTurnTimeSettings(id: string): Promise<void>;
+  
+  // Private events operations
+  getPrivateEventsByLocation(locationId: string): Promise<PrivateEvent[]>;
+  getPrivateEventsByDate(locationId: string, dateStr: string): Promise<PrivateEvent[]>;
+  getAllPrivateEvents(): Promise<PrivateEvent[]>;
+  getPrivateEvent(id: string): Promise<PrivateEvent | undefined>;
+  createPrivateEvent(event: InsertPrivateEvent): Promise<PrivateEvent>;
+  updatePrivateEvent(id: string, event: Partial<InsertPrivateEvent>): Promise<PrivateEvent | undefined>;
+  deletePrivateEvent(id: string): Promise<void>;
   
   // Availability operations
   getAvailableReservationTimes(locationId: string, dateStr: string, partySize: number): Promise<Array<{ time: string; available: boolean; mealPeriod: string; availableTableIds?: string[]; reason?: string }>>;
@@ -503,6 +515,48 @@ export class DatabaseStorage implements IStorage {
     await db.delete(turnTimeSettings).where(eq(turnTimeSettings.id, id));
   }
 
+  // Private events operations
+  async getPrivateEventsByLocation(locationId: string): Promise<PrivateEvent[]> {
+    return await db.select().from(privateEvents).where(eq(privateEvents.locationId, locationId));
+  }
+
+  async getPrivateEventsByDate(locationId: string, dateStr: string): Promise<PrivateEvent[]> {
+    return await db.select().from(privateEvents).where(
+      and(
+        eq(privateEvents.locationId, locationId),
+        eq(privateEvents.date, dateStr),
+        eq(privateEvents.isActive, true)
+      )
+    );
+  }
+
+  async getAllPrivateEvents(): Promise<PrivateEvent[]> {
+    return await db.select().from(privateEvents).orderBy(desc(privateEvents.date));
+  }
+
+  async getPrivateEvent(id: string): Promise<PrivateEvent | undefined> {
+    const [event] = await db.select().from(privateEvents).where(eq(privateEvents.id, id));
+    return event;
+  }
+
+  async createPrivateEvent(eventData: InsertPrivateEvent): Promise<PrivateEvent> {
+    const [event] = await db.insert(privateEvents).values(eventData).returning();
+    return event;
+  }
+
+  async updatePrivateEvent(id: string, eventData: Partial<InsertPrivateEvent>): Promise<PrivateEvent | undefined> {
+    const [event] = await db
+      .update(privateEvents)
+      .set({ ...eventData, updatedAt: new Date() })
+      .where(eq(privateEvents.id, id))
+      .returning();
+    return event;
+  }
+
+  async deletePrivateEvent(id: string): Promise<void> {
+    await db.delete(privateEvents).where(eq(privateEvents.id, id));
+  }
+
   // Availability operations
   async getAvailableReservationTimes(
     locationId: string,
@@ -511,6 +565,12 @@ export class DatabaseStorage implements IStorage {
   ): Promise<Array<{ time: string; available: boolean; mealPeriod: string; availableTableIds?: string[]; reason?: string }>> {
     const date = new Date(dateStr);
     const dayOfWeek = date.getDay();
+
+    // Get location to check reservation close time
+    const location = await this.getLocation(locationId);
+    if (!location) {
+      return [];
+    }
 
     // Get all tables for this location
     const tables = await this.getLocationTablesByLocation(locationId);
@@ -538,6 +598,9 @@ export class DatabaseStorage implements IStorage {
       return [];
     }
 
+    // Get private events for this date and location
+    const privateEventsForDate = await this.getPrivateEventsByDate(locationId, dateStr);
+
     // Get all operating hours for these meal periods
     const allOperatingHours = await db
       .select()
@@ -564,6 +627,13 @@ export class DatabaseStorage implements IStorage {
 
     // Process each meal period
     for (const period of activePeriods) {
+      // Check if this meal period has a private event blocking it
+      const privateEventForPeriod = privateEventsForDate.find(pe => pe.mealPeriodId === period.id);
+      if (privateEventForPeriod) {
+        // Meal period is blocked by private event - skip it
+        continue;
+      }
+
       // Check if this meal period is open on this day of week
       const operatingHoursForPeriod = allOperatingHours.filter(
         oh => oh.mealPeriodId === period.id && oh.dayOfWeek === dayOfWeek && oh.isOpen
@@ -571,13 +641,22 @@ export class DatabaseStorage implements IStorage {
 
       let slots: string[] = [];
 
+      // Determine the effective end time (either meal period end or reservation close time)
+      let effectiveEndTime = period.endTime;
+      if (location.reservationCloseTime) {
+        // Use the earlier of the two times
+        if (this.compareTimeStrings(location.reservationCloseTime, period.endTime) < 0) {
+          effectiveEndTime = location.reservationCloseTime;
+        }
+      }
+
       if (operatingHoursForPeriod.length === 0) {
         // No specific operating hours for this day - use meal period defaults
-        slots.push(...this.generateTimeSlots(period.startTime, period.endTime));
+        slots.push(...this.generateTimeSlots(period.startTime, effectiveEndTime));
       } else {
         // Operating hours only indicate which days are open (they don't have start/end times)
         // Use the meal period's times for all open days
-        slots.push(...this.generateTimeSlots(period.startTime, period.endTime));
+        slots.push(...this.generateTimeSlots(period.startTime, effectiveEndTime));
       }
 
       // Check availability for each generated time slot
@@ -791,6 +870,13 @@ export class DatabaseStorage implements IStorage {
     }
 
     return slots;
+  }
+
+  private compareTimeStrings(time1: string, time2: string): number {
+    // Returns -1 if time1 < time2, 0 if equal, 1 if time1 > time2
+    const minutes1 = this.timeToMinutes(time1);
+    const minutes2 = this.timeToMinutes(time2);
+    return minutes1 - minutes2;
   }
 
   private isTimeSlotAvailable(

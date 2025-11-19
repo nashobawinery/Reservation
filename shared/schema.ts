@@ -61,6 +61,7 @@ export const locations = pgTable("locations", {
   name: text("name").notNull(),
   description: text("description"),
   address: text("address"),
+  reservationCloseTime: varchar("reservation_close_time", { length: 5 }), // Last reservation time (e.g., "19:30")
   isActive: boolean("is_active").notNull().default(true),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
@@ -144,6 +145,9 @@ export const experiences = pgTable("experiences", {
   showPrice: boolean("show_price").notNull().default(true), // Toggle to show/hide price on public pages
   showWaitlist: boolean("show_waitlist").notNull().default(false), // Enable waitlist for this experience
   advanceBookingDays: integer("advance_booking_days"), // How many days in advance tickets can be purchased (null = no limit)
+  closedMessage: text("closed_message"), // Custom message when location is closed
+  fullyBookedMessage: text("fully_booked_message"), // Custom message when fully booked
+  privateEventMessage: text("private_event_message"), // Custom message for private events
   displayOrder: integer("display_order").notNull().default(0),
   isActive: boolean("is_active").notNull().default(true),
   createdAt: timestamp("created_at").defaultNow(),
@@ -241,6 +245,29 @@ export const insertWaitlistSchema = createInsertSchema(waitlist).omit({
 
 export type InsertWaitlist = z.infer<typeof insertWaitlistSchema>;
 export type Waitlist = typeof waitlist.$inferSelect;
+
+// Private events: block specific meal periods for private events
+export const privateEvents = pgTable("private_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  locationId: varchar("location_id").notNull().references(() => locations.id, { onDelete: 'cascade' }),
+  mealPeriodId: varchar("meal_period_id").notNull().references(() => mealPeriods.id, { onDelete: 'cascade' }),
+  date: varchar("date", { length: 10 }).notNull(), // YYYY-MM-DD format
+  startTime: varchar("start_time", { length: 5 }).notNull(), // HH:MM format
+  endTime: varchar("end_time", { length: 5 }).notNull(), // HH:MM format
+  message: text("message").notNull(), // Custom message to display (e.g., "Closed for private event")
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+export const insertPrivateEventSchema = createInsertSchema(privateEvents).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export type InsertPrivateEvent = z.infer<typeof insertPrivateEventSchema>;
+export type PrivateEvent = typeof privateEvents.$inferSelect;
 
 // Meal periods (breakfast, lunch, dinner, brunch) for each location
 export const mealPeriods = pgTable("meal_periods", {

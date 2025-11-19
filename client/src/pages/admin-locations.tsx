@@ -13,14 +13,17 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage, FormDes
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Plus, Pencil, Trash2, Loader2, Users } from "lucide-react";
-import type { Location, LocationTable, InsertLocationTable } from "@shared/schema";
-import { insertLocationTableSchema } from "@shared/schema";
+import type { Location, LocationTable, InsertLocationTable, InsertLocation } from "@shared/schema";
+import { insertLocationTableSchema, insertLocationSchema } from "@shared/schema";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Settings } from "lucide-react";
 
 export default function AdminLocations() {
   const { toast } = useToast();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [isLocationDialogOpen, setIsLocationDialogOpen] = useState(false);
   const [editingTable, setEditingTable] = useState<LocationTable | null>(null);
+  const [editingLocation, setEditingLocation] = useState<Location | null>(null);
   const [selectedLocationId, setSelectedLocationId] = useState<string>("");
 
   const { data: locations, isLoading: locationsLoading } = useQuery<Location[]>({
@@ -41,6 +44,11 @@ export default function AdminLocations() {
     setEditingTable(null);
     setSelectedLocationId(locationId);
     setIsDialogOpen(true);
+  };
+
+  const handleEditLocation = (location: Location) => {
+    setEditingLocation(location);
+    setIsLocationDialogOpen(true);
   };
 
   const groupedTables = allTables?.reduce((acc, table) => {
@@ -80,14 +88,25 @@ export default function AdminLocations() {
               <CardHeader>
                 <div className="flex items-center justify-between">
                   <CardTitle className="text-xl">{location.name}</CardTitle>
-                  <Button
-                    onClick={() => handleAdd(location.id)}
-                    size="sm"
-                    data-testid={`button-add-table-${location.id}`}
-                  >
-                    <Plus className="w-3 h-3 mr-2" />
-                    Add Table
-                  </Button>
+                  <div className="flex gap-2">
+                    <Button
+                      onClick={() => handleEditLocation(location)}
+                      size="sm"
+                      variant="outline"
+                      data-testid={`button-edit-location-${location.id}`}
+                    >
+                      <Settings className="w-3 h-3 mr-2" />
+                      Settings
+                    </Button>
+                    <Button
+                      onClick={() => handleAdd(location.id)}
+                      size="sm"
+                      data-testid={`button-add-table-${location.id}`}
+                    >
+                      <Plus className="w-3 h-3 mr-2" />
+                      Add Table
+                    </Button>
+                  </div>
                 </div>
                 {location.description && (
                   <p className="text-sm text-muted-foreground">{location.description}</p>
@@ -142,6 +161,24 @@ export default function AdminLocations() {
               setIsDialogOpen(false);
               setEditingTable(null);
               setSelectedLocationId("");
+            }}
+          />
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={isLocationDialogOpen} onOpenChange={setIsLocationDialogOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Edit Location Settings</DialogTitle>
+            <DialogDescription>
+              Update location configuration including reservation close time
+            </DialogDescription>
+          </DialogHeader>
+          <LocationForm
+            location={editingLocation}
+            onSuccess={() => {
+              setIsLocationDialogOpen(false);
+              setEditingLocation(null);
             }}
           />
         </DialogContent>
@@ -497,6 +534,148 @@ function TableForm({
               </>
             ) : (
               table ? "Update Table" : "Create Table"
+            )}
+          </Button>
+        </div>
+      </form>
+    </Form>
+  );
+}
+
+function LocationForm({ location, onSuccess }: { location: Location | null; onSuccess: () => void }) {
+  const { toast } = useToast();
+
+  const form = useForm<InsertLocation>({
+    resolver: zodResolver(insertLocationSchema),
+    defaultValues: location
+      ? {
+          name: location.name,
+          description: location.description || "",
+          address: location.address || "",
+          reservationCloseTime: location.reservationCloseTime || "",
+          isActive: location.isActive,
+        }
+      : {
+          name: "",
+          description: "",
+          address: "",
+          reservationCloseTime: "",
+          isActive: true,
+        },
+  });
+
+  const saveMutation = useMutation({
+    mutationFn: async (data: InsertLocation) => {
+      if (location) {
+        const response = await apiRequest("PATCH", `/api/locations/${location.id}`, data);
+        return response.json();
+      }
+      const response = await apiRequest("POST", "/api/locations", data);
+      return response.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/locations"] });
+      toast({
+        title: location ? "Location Updated" : "Location Created",
+        description: `Location has been ${location ? "updated" : "created"} successfully`,
+      });
+      onSuccess();
+    },
+    onError: (error: Error) => {
+      if (isUnauthorizedError(error)) {
+        toast({
+          title: "Unauthorized",
+          description: "You are logged out. Logging in again...",
+          variant: "destructive",
+        });
+        setTimeout(() => {
+          window.location.href = "/api/login";
+        }, 500);
+        return;
+      }
+      toast({
+        title: "Save Failed",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+  });
+
+  const onSubmit = (data: InsertLocation) => {
+    saveMutation.mutate(data);
+  };
+
+  return (
+    <Form {...form}>
+      <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+        <FormField
+          control={form.control}
+          name="name"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Location Name *</FormLabel>
+              <FormControl>
+                <Input placeholder="J's Restaurant" {...field} data-testid="input-location-name" />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+
+        <FormField
+          control={form.control}
+          name="description"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Description</FormLabel>
+              <FormControl>
+                <Input
+                  placeholder="Fine dining with seasonal menu"
+                  {...field}
+                  value={field.value || ""}
+                  data-testid="input-location-description"
+                />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+
+        <FormField
+          control={form.control}
+          name="reservationCloseTime"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Reservation Close Time</FormLabel>
+              <FormControl>
+                <Input
+                  placeholder="19:30"
+                  {...field}
+                  value={field.value || ""}
+                  data-testid="input-reservation-close-time"
+                />
+              </FormControl>
+              <FormDescription>
+                Last reservation time (HH:MM format). Leave empty to use meal period closing times. Example: "19:30" to stop taking reservations at 7:30 PM even if the restaurant closes at 8:00 PM.
+              </FormDescription>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+
+        <div className="flex justify-end gap-3">
+          <Button
+            type="submit"
+            disabled={saveMutation.isPending}
+            data-testid="button-save-location"
+          >
+            {saveMutation.isPending ? (
+              <>
+                <Loader2 className="w-3 h-3 mr-2 animate-spin" />
+                Saving...
+              </>
+            ) : (
+              "Update Location"
             )}
           </Button>
         </div>
