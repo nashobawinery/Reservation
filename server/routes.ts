@@ -15,6 +15,7 @@ import {
   insertFlowControlSchema,
   insertTurnTimeSettingsSchema,
   updateTurnTimeSettingsSchema,
+  insertPrivateEventSchema,
   timeSlots,
   reservations,
   locationTables
@@ -539,6 +540,85 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json({ success: true });
     } catch (error: any) {
       res.status(500).json({ message: "Failed to delete turn time: " + error.message });
+    }
+  });
+
+  // Private events routes (read public, write admin only)
+  app.get("/api/private-events", async (req, res) => {
+    try {
+      const events = await storage.getAllPrivateEvents();
+      res.json(events);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch all private events: " + error.message });
+    }
+  });
+
+  app.get("/api/private-events/location/:locationId", async (req, res) => {
+    try {
+      const events = await storage.getPrivateEventsByLocation(req.params.locationId);
+      res.json(events);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch private events: " + error.message });
+    }
+  });
+
+  app.get("/api/private-events/:id", async (req, res) => {
+    try {
+      const event = await storage.getPrivateEvent(req.params.id);
+      if (!event) {
+        return res.status(404).json({ message: "Private event not found" });
+      }
+      res.json(event);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch private event: " + error.message });
+    }
+  });
+
+  app.post("/api/private-events", isAuthenticated, async (req, res) => {
+    try {
+      const validated = insertPrivateEventSchema.parse(req.body);
+      
+      // Normalize time values to HH:MM format
+      const normalizedData = {
+        ...validated,
+        startTime: normalizeTime(validated.startTime)!,
+        endTime: normalizeTime(validated.endTime)!,
+      };
+      
+      const event = await storage.createPrivateEvent(normalizedData);
+      res.json(event);
+    } catch (error: any) {
+      res.status(400).json({ message: "Failed to create private event: " + error.message });
+    }
+  });
+
+  app.patch("/api/private-events/:id", isAuthenticated, async (req, res) => {
+    try {
+      const validated = insertPrivateEventSchema.partial().parse(req.body);
+      
+      // Normalize time values to HH:MM format if present
+      const normalizedData = {
+        ...validated,
+        ...(validated.startTime && { startTime: normalizeTime(validated.startTime)! }),
+        ...(validated.endTime && { endTime: normalizeTime(validated.endTime)! }),
+      };
+      
+      const event = await storage.updatePrivateEvent(req.params.id, normalizedData);
+      if (!event) {
+        return res.status(404).json({ message: "Private event not found" });
+      }
+      res.json(event);
+    } catch (error: any) {
+      res.status(400).json({ message: "Failed to update private event: " + error.message });
+    }
+  });
+
+  app.delete("/api/private-events/:id", isAuthenticated, async (req, res) => {
+    try {
+      await storage.deletePrivateEvent(req.params.id);
+      res.json({ success: true });
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to delete private event: " + error.message });
     }
   });
 

@@ -14,6 +14,7 @@ import AdminHome from "@/pages/admin-home";
 import AdminExperiences from "@/pages/admin-experiences";
 import AdminLocations from "@/pages/admin-locations";
 import AdminFlowSettings from "@/pages/admin-flow-settings";
+import AdminPrivateEvents from "@/pages/admin-private-events";
 import AdminCalendar from "@/pages/admin-calendar";
 import AdminReservations from "@/pages/admin-reservations";
 import AdminSettings from "@/pages/admin-settings";
@@ -66,6 +67,9 @@ function AppContent() {
         </Route>
         <Route path="/admin/flow-settings">
           <AdminLayout><AdminFlowSettings /></AdminLayout>
+        </Route>
+        <Route path="/admin/private-events">
+          <AdminLayout><AdminPrivateEvents /></AdminLayout>
         </Route>
         <Route path="/admin/calendar">
           <AdminLayout><AdminCalendar /></AdminLayout>
