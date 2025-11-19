@@ -83,6 +83,7 @@ export const locationTables = pgTable("location_tables", {
   minCapacity: integer("min_capacity").notNull(), // minimum party size
   maxCapacity: integer("max_capacity").notNull(), // maximum party size
   combinableWith: text("combinable_with").array().default(sql`'{}'::text[]`), // Array of table IDs that can combine with this one
+  priority: integer("priority").notNull().default(0), // Higher priority tables are selected first
   isActive: boolean("is_active").notNull().default(true),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
@@ -141,6 +142,7 @@ export const experiences = pgTable("experiences", {
   reservationType: text("reservation_type"), // 'ticketed' | 'table' | null (if external)
   price: decimal("price", { precision: 10, scale: 2 }), // for ticketed events
   showPrice: boolean("show_price").notNull().default(true), // Toggle to show/hide price on public pages
+  showWaitlist: boolean("show_waitlist").notNull().default(false), // Enable waitlist for this experience
   advanceBookingDays: integer("advance_booking_days"), // How many days in advance tickets can be purchased (null = no limit)
   displayOrder: integer("display_order").notNull().default(0),
   isActive: boolean("is_active").notNull().default(true),
@@ -212,6 +214,33 @@ export const insertReservationSchema = createInsertSchema(reservations).omit({
 
 export type InsertReservation = z.infer<typeof insertReservationSchema>;
 export type Reservation = typeof reservations.$inferSelect;
+
+// Waitlist entries for when reservations are unavailable
+export const waitlist = pgTable("waitlist", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  experienceId: varchar("experience_id").notNull().references(() => experiences.id, { onDelete: 'cascade' }),
+  locationId: varchar("location_id").references(() => locations.id, { onDelete: 'set null' }),
+  requestedDate: timestamp("requested_date").notNull(),
+  partySize: integer("party_size").notNull(),
+  customerName: text("customer_name").notNull(),
+  customerEmail: text("customer_email").notNull(),
+  customerPhone: text("customer_phone"),
+  status: text("status").notNull().default('pending'), // 'pending' | 'contacted' | 'converted' | 'expired'
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+export const insertWaitlistSchema = createInsertSchema(waitlist).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+}).extend({
+  requestedDate: z.string(),
+});
+
+export type InsertWaitlist = z.infer<typeof insertWaitlistSchema>;
+export type Waitlist = typeof waitlist.$inferSelect;
 
 // Meal periods (breakfast, lunch, dinner, brunch) for each location
 export const mealPeriods = pgTable("meal_periods", {
