@@ -36,13 +36,32 @@ if (process.env.STRIPE_SECRET_KEY) {
 function normalizeTime(time: string | null | undefined): string | undefined {
   if (!time) return undefined;
   
+  // Handle 24-hour format (HH:MM or H:MM)
   const hhmmMatch = time.match(/^([0-1]?[0-9]|2[0-3]):([0-5][0-9])$/);
   if (hhmmMatch) {
     const hours = parseInt(hhmmMatch[1]).toString().padStart(2, '0');
     return `${hours}:${hhmmMatch[2]}`;
   }
   
-  throw new Error(`Invalid time format: ${time}. Expected HH:MM format.`);
+  // Handle 12-hour format with AM/PM (e.g., "11:00 AM" or "2:30 PM")
+  // Only accept hours 1-12 for valid 12-hour format
+  const ampmMatch = time.match(/^([1-9]|1[0-2]):([0-5][0-9])\s*(AM|PM)$/i);
+  if (ampmMatch) {
+    let hours = parseInt(ampmMatch[1]);
+    const minutes = ampmMatch[2];
+    const period = ampmMatch[3].toUpperCase();
+    
+    // Convert to 24-hour format
+    if (period === 'PM' && hours !== 12) {
+      hours += 12;
+    } else if (period === 'AM' && hours === 12) {
+      hours = 0;
+    }
+    
+    return `${hours.toString().padStart(2, '0')}:${minutes}`;
+  }
+  
+  throw new Error(`Invalid time format: ${time}. Expected HH:MM or HH:MM AM/PM format.`);
 }
 
 export async function registerRoutes(app: Express): Promise<Server> {
