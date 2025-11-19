@@ -78,24 +78,35 @@ export default function AdminPrivateEvents() {
 
       {/* Location Filter and Add Button */}
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="w-full sm:w-64">
-          <Select
-            value={selectedLocationId}
-            onValueChange={setSelectedLocationId}
-            disabled={isLoading}
-          >
-            <SelectTrigger data-testid="select-location-filter">
-              <SelectValue placeholder="All Locations" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="">All Locations</SelectItem>
-              {locations?.map((location) => (
-                <SelectItem key={location.id} value={location.id}>
-                  {location.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+        <div className="flex items-center gap-2">
+          <div className="w-full sm:w-64">
+            <Select
+              value={selectedLocationId || undefined}
+              onValueChange={(value) => setSelectedLocationId(value || "")}
+              disabled={isLoading}
+            >
+              <SelectTrigger data-testid="select-location-filter">
+                <SelectValue placeholder="All Locations" />
+              </SelectTrigger>
+              <SelectContent>
+                {locations?.map((location) => (
+                  <SelectItem key={location.id} value={location.id}>
+                    {location.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          {selectedLocationId && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setSelectedLocationId("")}
+              data-testid="button-clear-location-filter"
+            >
+              Clear
+            </Button>
+          )}
         </div>
         <Button
           onClick={handleAdd}
