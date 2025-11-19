@@ -125,7 +125,14 @@ export interface IStorage {
   deletePrivateEvent(id: string): Promise<void>;
   
   // Availability operations
-  getAvailableReservationTimes(locationId: string, dateStr: string, partySize: number): Promise<Array<{ time: string; available: boolean; mealPeriod: string; availableTableIds?: string[]; reason?: string }>>;
+  getAvailableReservationTimes(locationId: string, dateStr: string, partySize: number, experienceId?: string): Promise<{
+    availableTimes: Array<{ time: string; available: boolean; mealPeriod: string; availableTableIds?: string[]; reason?: string }>;
+    messages?: {
+      closedMessage?: string | null;
+      fullyBookedMessage?: string | null;
+      privateEventMessage?: string | null;
+    };
+  }>;
   getMaximumAvailablePartySize(locationId: string, dateStr: string): Promise<{ maxPartySize: number; reason?: string }>;
 }
 
@@ -561,15 +568,44 @@ export class DatabaseStorage implements IStorage {
   async getAvailableReservationTimes(
     locationId: string,
     dateStr: string,
-    partySize: number
-  ): Promise<Array<{ time: string; available: boolean; mealPeriod: string; availableTableIds?: string[]; reason?: string }>> {
+    partySize: number,
+    experienceId?: string
+  ): Promise<{
+    availableTimes: Array<{ time: string; available: boolean; mealPeriod: string; availableTableIds?: string[]; reason?: string }>;
+    messages?: {
+      closedMessage?: string | null;
+      fullyBookedMessage?: string | null;
+      privateEventMessage?: string | null;
+    };
+  }> {
     const date = new Date(dateStr);
     const dayOfWeek = date.getDay();
+
+    // Fetch experience custom messages if experienceId provided
+    let customMessages: {
+      closedMessage?: string | null;
+      fullyBookedMessage?: string | null;
+      privateEventMessage?: string | null;
+    } | undefined;
+
+    if (experienceId) {
+      const experience = await this.getExperience(experienceId);
+      if (experience) {
+        customMessages = {
+          closedMessage: experience.closedMessage,
+          fullyBookedMessage: experience.fullyBookedMessage,
+          privateEventMessage: experience.privateEventMessage,
+        };
+      }
+    }
 
     // Get location to check reservation close time
     const location = await this.getLocation(locationId);
     if (!location) {
-      return [];
+      return { 
+        availableTimes: [], 
+        messages: customMessages ? { closedMessage: customMessages.closedMessage } : undefined 
+      };
     }
 
     // Get all tables for this location
@@ -578,7 +614,10 @@ export class DatabaseStorage implements IStorage {
 
     // Issue 3: Short-circuit if no tables configured
     if (activeTables.length === 0) {
-      return [];
+      return { 
+        availableTimes: [], 
+        messages: customMessages ? { closedMessage: customMessages.closedMessage } : undefined 
+      };
     }
 
     // Get turn time settings for this location
@@ -587,7 +626,10 @@ export class DatabaseStorage implements IStorage {
 
     // Issue 3: Short-circuit if no turn time settings configured
     if (activeTurnTimes.length === 0) {
-      return [];
+      return { 
+        availableTimes: [], 
+        messages: customMessages ? { closedMessage: customMessages.closedMessage } : undefined 
+      };
     }
 
     // Get meal periods for this location
@@ -595,7 +637,10 @@ export class DatabaseStorage implements IStorage {
     const activePeriods = periods.filter(p => p.isActive);
 
     if (activePeriods.length === 0) {
-      return [];
+      return { 
+        availableTimes: [], 
+        messages: customMessages ? { closedMessage: customMessages.closedMessage } : undefined 
+      };
     }
 
     // Get private events for this date and location
@@ -624,20 +669,36 @@ export class DatabaseStorage implements IStorage {
       );
 
     const availableSlots: Array<{ time: string; available: boolean; mealPeriod: string; availableTableIds?: string[]; reason?: string }> = [];
+    let hasAnyPrivateEventBlocking = false;
+    let hasAnyOpenPeriod = false;
 
     // Process each meal period
     for (const period of activePeriods) {
       // Check if this meal period has a private event blocking it
       const privateEventForPeriod = privateEventsForDate.find(pe => pe.mealPeriodId === period.id);
       if (privateEventForPeriod) {
-        // Meal period is blocked by private event - skip it
+        // Meal period is blocked by private event - track this
+        hasAnyPrivateEventBlocking = true;
         continue;
       }
 
       // Check if this meal period is open on this day of week
       const operatingHoursForPeriod = allOperatingHours.filter(
-        oh => oh.mealPeriodId === period.id && oh.dayOfWeek === dayOfWeek && oh.isOpen
+        oh => oh.mealPeriodId === period.id && oh.dayOfWeek === dayOfWeek
       );
+
+      // Treat absence of operating hours entry as "closed" (common admin pattern)
+      const isOpenToday = operatingHoursForPeriod.length > 0 
+        ? operatingHoursForPeriod.some(oh => oh.isOpen)
+        : false; // Default to closed if no operating hours configured
+
+      // Skip this period if it's not open on this day
+      if (!isOpenToday) {
+        continue;
+      }
+
+      // This period is open on this day
+      hasAnyOpenPeriod = true;
 
       let slots: string[] = [];
 
@@ -650,14 +711,8 @@ export class DatabaseStorage implements IStorage {
         }
       }
 
-      if (operatingHoursForPeriod.length === 0) {
-        // No specific operating hours for this day - use meal period defaults
-        slots.push(...this.generateTimeSlots(period.startTime, effectiveEndTime));
-      } else {
-        // Operating hours only indicate which days are open (they don't have start/end times)
-        // Use the meal period's times for all open days
-        slots.push(...this.generateTimeSlots(period.startTime, effectiveEndTime));
-      }
+      // Generate time slots for this open period
+      slots.push(...this.generateTimeSlots(period.startTime, effectiveEndTime));
 
       // Check availability for each generated time slot
       for (const timeSlot of slots) {
@@ -682,7 +737,30 @@ export class DatabaseStorage implements IStorage {
       }
     }
 
-    return availableSlots;
+    // Determine which message to return based on the scenario
+    let messageToReturn: typeof customMessages = undefined;
+    
+    if (customMessages) {
+      const hasAnyAvailableSlot = availableSlots.some(slot => slot.available);
+      
+      // Priority order: Private Event > Closed > Fully Booked
+      if (hasAnyPrivateEventBlocking && availableSlots.length === 0) {
+        // All periods blocked by private events
+        messageToReturn = { privateEventMessage: customMessages.privateEventMessage };
+      } else if (!hasAnyOpenPeriod) {
+        // Location is closed (no operating hours indicate open for this day)
+        messageToReturn = { closedMessage: customMessages.closedMessage };
+      } else if (!hasAnyAvailableSlot) {
+        // Location is open but fully booked (or zero slots due to configuration)
+        messageToReturn = { fullyBookedMessage: customMessages.fullyBookedMessage };
+      }
+      // Otherwise: has available slots, return no message
+    }
+
+    return {
+      availableTimes: availableSlots,
+      messages: messageToReturn,
+    };
   }
 
   async getMaximumAvailablePartySize(locationId: string, dateStr: string): Promise<{ maxPartySize: number; reason?: string }> {

@@ -114,11 +114,13 @@ export default function Booking() {
         
         try {
           const response = await fetch(
-            `/api/locations/${experience.locationId}/available-times?date=${format(selectedDate, "yyyy-MM-dd")}&partySize=${partySize}`
+            `/api/locations/${experience.locationId}/available-times?date=${format(selectedDate, "yyyy-MM-dd")}&partySize=${partySize}&experienceId=${experience.id}`
           );
           
           if (response.ok) {
-            const times = await response.json();
+            const result = await response.json();
+            // Handle new response structure: { availableTimes: [...], messages: {...} }
+            const times = result.availableTimes || result; // Backward compatibility
             setAvailableTableTimes(times);
             
             // Reset selected time if it's not available

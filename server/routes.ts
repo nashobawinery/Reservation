@@ -26,15 +26,13 @@ import { eq, and, sql, not, inArray } from "drizzle-orm";
 let stripe: Stripe | null = null;
 
 if (process.env.STRIPE_SECRET_KEY) {
-  stripe = new Stripe(process.env.STRIPE_SECRET_KEY, {
-    apiVersion: "2024-11-20.acacia",
-  });
+  stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
 } else {
   console.warn('WARNING: STRIPE_SECRET_KEY not set. Payment functionality will be disabled.');
 }
 
-function normalizeTime(time: string | undefined): string | undefined {
-  if (!time) return time;
+function normalizeTime(time: string | null | undefined): string | undefined {
+  if (!time) return undefined;
   
   const hhmmMatch = time.match(/^([0-1]?[0-9]|2[0-3]):([0-5][0-9])$/);
   if (hhmmMatch) {
@@ -194,7 +192,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.get("/api/locations/:locationId/available-times", async (req, res) => {
     try {
       const { locationId } = req.params;
-      const { date, partySize } = req.query;
+      const { date, partySize, experienceId } = req.query;
 
       if (!date || !partySize) {
         return res.status(400).json({ message: "Missing required parameters: date and partySize" });
@@ -211,13 +209,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ message: "Date must be in YYYY-MM-DD format" });
       }
 
-      const availableTimes = await storage.getAvailableReservationTimes(
+      // Normalize experienceId to string | undefined (Express query params can be string | array | null)
+      const experienceIdStr = typeof experienceId === 'string' ? experienceId : undefined;
+
+      const result = await storage.getAvailableReservationTimes(
         locationId,
         date as string,
-        partySizeNum
+        partySizeNum,
+        experienceIdStr
       );
 
-      res.json(availableTimes);
+      res.json(result);
     } catch (error: any) {
       console.error("Error fetching available times:", error);
       res.status(500).json({ message: "Failed to fetch available times: " + error.message });
