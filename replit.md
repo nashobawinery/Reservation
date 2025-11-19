@@ -8,6 +8,16 @@ The system supports both table-based reservations (for restaurants) and ticketed
 
 ## Recent Changes
 
+**Flow Control System (November 2025)**:
+- Implemented comprehensive flow control infrastructure with four interconnected tables: `mealPeriods`, `operatingHours`, `flowControls`, and `turnTimeSettings`
+- Built admin UI (`client/src/pages/admin-flow-settings.tsx`) with tabbed interface for managing meal periods, operating hours, flow controls, and turn time settings
+- Created idempotent seed script (`scripts/seed-flow-settings.ts`) populating default configurations for all three dining locations
+- Developed booking availability engine that calculates available time slots based on meal periods, operating hours, flow controls (max covers per interval, daily limits), and turn times (expected dining duration by party size)
+- Implemented ACID transactional guarantees with SELECT FOR UPDATE locks to prevent race conditions and double-booking
+- Added database-level unique constraints: `idx_table_reservation_unique` (table_id, date, time) and `idx_ticketed_reservation_unique` (time_slot_id, date, email)
+- Time normalization enforced in storage layer for consistent "HH:MM" format across all write paths
+- MVP limitation: Table combinations disabled; only single-table reservations supported to prevent double-booking complexity
+
 **Table Management System (November 2025)**:
 - Enhanced `locationTables` schema with flexible capacity ranges (minCapacity/maxCapacity), alphanumeric table identifiers (max 5 chars), and table combination support via `combinableWith` array
 - Created idempotent seed script (`scripts/seed-locations.ts`) that populates three dining locations (J's Restaurant, The Knoll, The Pavilion) with initial tables
@@ -97,6 +107,14 @@ Preferred communication style: Simple, everyday language.
   - Server-side validation ensures combinableWith IDs are valid, from same location, and prevent self-references
   - Schema validation enforces maxCapacity >= minCapacity
 - `siteSettings`: Singleton table for dynamic header (title, subtitle, background image URL)
+
+*Flow Control System*:
+- `mealPeriods`: Named time periods (e.g., breakfast 07:00-11:00, lunch 11:30-15:00, dinner 17:00-22:00) with location association
+- `operatingHours`: Day-of-week availability per meal period (stores isOpen flag for each day 0-6)
+- `flowControls`: Pacing rules with maxCoversPerInterval (e.g., 20 covers per 15 minutes), maxDailyCovers (optional daily limit), and optional meal period specificity
+- `turnTimeSettings`: Expected dining duration in minutes by party size and meal period (e.g., party of 2 = 90 min dinner, 60 min lunch)
+- All flow control tables support isActive flags for soft deletion and historical tracking
+- Foreign key relationships: mealPeriods → locations, operatingHours → mealPeriods, flowControls → locations + mealPeriods (optional), turnTimeSettings → locations + mealPeriods
 
 *Reservation Types*:
 - Table-based: For restaurants requiring table assignments
