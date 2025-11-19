@@ -35,6 +35,15 @@ The system supports both table-based reservations (for restaurants) and ticketed
 - Implemented server-side validation to filter invalid combinableWith IDs and prevent self-references
 - Schema validation enforces maxCapacity >= minCapacity to prevent invalid configurations
 
+**Private Events Conflict Detection (November 2025)**:
+- Implemented conflict detection system that warns admins about existing reservations before booking private events
+- Added GET /api/private-events/check-conflicts endpoint that checks for overlapping reservations based on location, date, and time range
+- Created storage method `getReservationsByLocationAndDate` to retrieve non-cancelled reservations for conflict analysis
+- Built AlertDialog UI in admin private events form showing conflicting reservation details (customer name, email, time, party size)
+- Provides two options when conflicts are detected: "Cancel" (return to form to adjust) or "Book Anyway" (proceed despite conflicts)
+- Updated UI messaging to clarify that private events close the location during specified times
+- Fixed route ordering: moved check-conflicts route before :id route to prevent Express parameter matching issues
+
 ## User Preferences
 
 Preferred communication style: Simple, everyday language.

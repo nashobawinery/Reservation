@@ -582,21 +582,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.get("/api/private-events/:id", async (req, res) => {
+  app.get("/api/private-events/check-conflicts", isAuthenticated, async (req, res) => {
     try {
-      const event = await storage.getPrivateEvent(req.params.id);
-      if (!event) {
-        return res.status(404).json({ message: "Private event not found" });
-      }
-      res.json(event);
-    } catch (error: any) {
-      res.status(500).json({ message: "Failed to fetch private event: " + error.message });
-    }
-  });
-
-  app.post("/api/private-events/check-conflicts", isAuthenticated, async (req, res) => {
-    try {
-      const { locationId, mealPeriodId, date, startTime, endTime, excludeEventId } = req.body;
+      const { locationId, mealPeriodId, date, startTime, endTime, excludeEventId } = req.query;
       
       if (!locationId || !date || !startTime || !endTime) {
         return res.status(400).json({ message: "Missing required fields" });
@@ -639,6 +627,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error: any) {
       console.error("Error checking conflicts:", error);
       res.status(500).json({ message: "Failed to check conflicts: " + error.message });
+    }
+  });
+
+  app.get("/api/private-events/:id", async (req, res) => {
+    try {
+      const event = await storage.getPrivateEvent(req.params.id);
+      if (!event) {
+        return res.status(404).json({ message: "Private event not found" });
+      }
+      res.json(event);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch private event: " + error.message });
     }
   });
 
