@@ -574,10 +574,9 @@ export class DatabaseStorage implements IStorage {
         // No specific operating hours for this day - use meal period defaults
         slots.push(...this.generateTimeSlots(period.startTime, period.endTime));
       } else {
-        // Use day-specific operating hours
-        for (const operatingHour of operatingHoursForPeriod) {
-          slots.push(...this.generateTimeSlots(operatingHour.startTime, operatingHour.endTime));
-        }
+        // Operating hours only indicate which days are open (they don't have start/end times)
+        // Use the meal period's times for all open days
+        slots.push(...this.generateTimeSlots(period.startTime, period.endTime));
       }
 
       // Check availability for each generated time slot
