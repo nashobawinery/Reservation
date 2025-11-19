@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Calendar } from "@/components/ui/calendar";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { ArrowLeft, Calendar as CalendarIcon, Clock, Users, Loader2 } from "lucide-react";
+import { ArrowLeft, Calendar as CalendarIcon, Clock, Users, Loader2, ExternalLink } from "lucide-react";
 import type { Experience, TimeSlot } from "@shared/schema";
 import { format, addDays, startOfToday } from "date-fns";
 
@@ -291,6 +291,34 @@ export default function Booking() {
             <Button asChild data-testid="button-back-home">
               <Link href="/">Return Home</Link>
             </Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  // If this is an external experience, redirect to the external URL
+  if (experience.isExternal && experience.externalUrl) {
+    return (
+      <div className="min-h-screen flex items-center justify-center px-4">
+        <Card className="max-w-md w-full">
+          <CardContent className="pt-6 text-center space-y-4">
+            <p className="text-lg font-semibold text-foreground">{experience.name}</p>
+            <p className="text-sm text-muted-foreground">
+              This experience is hosted on an external platform. Click below to make your reservation.
+            </p>
+            <div className="flex flex-col gap-2">
+              <Button 
+                onClick={() => window.open(experience.externalUrl!, '_blank')}
+                data-testid="button-open-external"
+              >
+                Open Reservation Page
+                <ExternalLink className="w-4 h-4 ml-2" />
+              </Button>
+              <Button variant="outline" asChild data-testid="button-back-home">
+                <Link href="/">Return Home</Link>
+              </Button>
+            </div>
           </CardContent>
         </Card>
       </div>
