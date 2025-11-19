@@ -73,7 +73,10 @@ export default function AdminPrivateEvents() {
     <div className="space-y-8">
       <div>
         <h1 className="font-serif text-3xl md:text-4xl font-semibold mb-2">Private Events</h1>
-        <p className="text-muted-foreground">Manage private events that block availability for specific meal periods</p>
+        <p className="text-muted-foreground">
+          Manage private events that close the location during specified times. 
+          The system will warn you about existing reservations before booking.
+        </p>
       </div>
 
       {/* Location Filter and Add Button */}
@@ -479,8 +482,8 @@ function PrivateEventDialog({ open, onOpenChange, event, locations, mealPeriods,
           <DialogTitle>{isEditing ? "Edit Private Event" : "Add Private Event"}</DialogTitle>
           <DialogDescription>
             {isEditing 
-              ? "Update the private event details" 
-              : "Create a new private event to block availability for a specific meal period"}
+              ? "Update the private event details. The location will be closed during this event's time period." 
+              : "Create a new private event to close the location for a specific time period. You'll be notified if there are existing reservations."}
           </DialogDescription>
         </DialogHeader>
 
