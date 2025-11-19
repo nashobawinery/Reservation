@@ -45,6 +45,11 @@ export default function Booking() {
   const [selectedTableTime, setSelectedTableTime] = useState<string>();
   const [availableSlotsForDay, setAvailableSlotsForDay] = useState<TimeSlotWithAvailability[]>([]);
   const [availableTableTimes, setAvailableTableTimes] = useState<AvailableTimeSlot[]>([]);
+  const [availabilityMessages, setAvailabilityMessages] = useState<{
+    closedMessage?: string;
+    fullyBookedMessage?: string;
+    privateEventMessage?: string;
+  }>({});
   const [loadingAvailability, setLoadingAvailability] = useState(false);
 
   const { data: experience, isLoading: experienceLoading } = useQuery<Experience>({
@@ -121,7 +126,9 @@ export default function Booking() {
             const result = await response.json();
             // Handle new response structure: { availableTimes: [...], messages: {...} }
             const times = result.availableTimes || result; // Backward compatibility
+            const messages = result.messages || {};
             setAvailableTableTimes(times);
+            setAvailabilityMessages(messages);
             
             // Reset selected time if it's not available
             if (selectedTableTime && !times.some((t: AvailableTimeSlot) => t.time === selectedTableTime && t.available)) {
@@ -130,6 +137,7 @@ export default function Booking() {
           } else {
             console.error("Failed to fetch table availability");
             setAvailableTableTimes([]);
+            setAvailabilityMessages({});
           }
         } catch (error) {
           console.error("Error fetching table availability:", error);
@@ -416,33 +424,90 @@ export default function Booking() {
                       <Loader2 className="w-4 h-4 animate-spin" />
                       Checking availability...
                     </div>
-                  ) : availableTableTimes.length > 0 ? (
-                    <Select value={selectedTableTime} onValueChange={setSelectedTableTime}>
-                      <SelectTrigger data-testid="select-table-time">
-                        <SelectValue placeholder="Select a time" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {availableTableTimes.map((slot, index) => (
-                          <SelectItem 
-                            key={`${slot.time}-${index}`} 
-                            value={slot.time}
-                            disabled={!slot.available}
-                          >
-                            <div className="flex items-center justify-between w-full gap-4">
-                              <span>{slot.time}</span>
-                              <span className={`text-xs ${!slot.available ? 'text-destructive' : 'text-muted-foreground'}`}>
-                                {slot.mealPeriod} {!slot.available ? '(Full)' : ''}
-                              </span>
-                            </div>
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  ) : (
-                    <p className="text-sm text-muted-foreground">
-                      No times available for this date and party size
-                    </p>
-                  )}
+                  ) : (() => {
+                    // Determine which message to show (priority: private event > closed > fully booked)
+                    const displayMessage = availabilityMessages.privateEventMessage || 
+                                          availabilityMessages.closedMessage || 
+                                          availabilityMessages.fullyBookedMessage;
+                    
+                    const hasAvailableTimes = availableTableTimes.length > 0;
+                    
+                    return (
+                      <div className="space-y-4">
+                        {/* Show message if it exists */}
+                        {displayMessage && (
+                          <div className="rounded-md bg-muted p-4 text-sm text-muted-foreground" data-testid="text-availability-message">
+                            {displayMessage}
+                          </div>
+                        )}
+                        
+                        {/* Show time grid if there are available times */}
+                        {hasAvailableTimes ? (() => {
+                          // Normalize meal period names to title case
+                          const normalizeMealPeriod = (period: string): string => {
+                            return period.charAt(0).toUpperCase() + period.slice(1).toLowerCase();
+                          };
+                          
+                          // Group times by normalized meal period (deduplicate keys)
+                          const timesByNormalizedPeriod = new Map<string, AvailableTimeSlot[]>();
+                          availableTableTimes.forEach(slot => {
+                            const normalized = normalizeMealPeriod(slot.mealPeriod);
+                            if (!timesByNormalizedPeriod.has(normalized)) {
+                              timesByNormalizedPeriod.set(normalized, []);
+                            }
+                            timesByNormalizedPeriod.get(normalized)!.push(slot);
+                          });
+                          
+                          // Define canonical meal period order
+                          const mealPeriodOrder = ['Breakfast', 'Brunch', 'Lunch', 'Dinner', 'Supper'];
+                          
+                          // Sort meal periods by defined order
+                          const sortedPeriods = Array.from(timesByNormalizedPeriod.keys()).sort((a, b) => {
+                            const indexA = mealPeriodOrder.indexOf(a);
+                            const indexB = mealPeriodOrder.indexOf(b);
+                            // If both are in the order list, sort by order
+                            if (indexA !== -1 && indexB !== -1) return indexA - indexB;
+                            // If only one is in the order list, it comes first
+                            if (indexA !== -1) return -1;
+                            if (indexB !== -1) return 1;
+                            // If neither is in the order list, sort alphabetically
+                            return a.localeCompare(b);
+                          });
+                          
+                          return sortedPeriods.map((period) => {
+                            const slots = timesByNormalizedPeriod.get(period)!;
+                            
+                            return (
+                              <div key={period}>
+                                <h4 className="text-sm font-semibold mb-2" data-testid={`heading-meal-period-${period.toLowerCase()}`}>
+                                  {period}
+                                </h4>
+                                <div className="grid grid-cols-3 gap-2">
+                                  {slots.map((slot, index) => (
+                                    <Button
+                                      key={`${slot.time}-${index}`}
+                                      variant={selectedTableTime === slot.time ? "default" : "outline"}
+                                      disabled={!slot.available}
+                                      onClick={() => setSelectedTableTime(slot.time)}
+                                      className="w-full"
+                                      data-testid={`button-time-${slot.time.replace(':', '')}`}
+                                    >
+                                      {slot.time}
+                                    </Button>
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          });
+                        })() : !displayMessage && (
+                          /* Show generic "no availability" only if there's no custom message */
+                          <p className="text-sm text-muted-foreground" data-testid="text-no-availability">
+                            No times available for this date and party size
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
             </CardContent>
