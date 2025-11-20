@@ -978,10 +978,15 @@ function ExperienceForm({ experience, onSuccess }: { experience: Experience | nu
               <FormControl>
                 <Input
                   type="number"
+                  min="0"
+                  step="1"
                   placeholder="0"
                   {...field}
                   value={field.value ?? 0}
-                  onChange={(e) => field.onChange(e.target.value ? parseInt(e.target.value) : 0)}
+                  onChange={(e) => {
+                    const value = parseInt(e.target.value);
+                    field.onChange(isNaN(value) ? 0 : Math.max(0, value));
+                  }}
                   data-testid="input-display-order"
                 />
               </FormControl>

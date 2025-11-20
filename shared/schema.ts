@@ -164,6 +164,7 @@ const baseExperienceSchema = createInsertSchema(experiences).omit({
   shortDescription: z.string().max(200).optional().nullable(),
   longDescription: z.string().max(1000).optional().nullable(),
   externalUrl: z.string().url("Please enter a valid URL (e.g., https://example.com)").optional().nullable().or(z.literal("")),
+  displayOrder: z.number().int().min(0, "Display order must be a non-negative number").default(0),
 });
 
 export const insertExperienceSchema = baseExperienceSchema.refine(
