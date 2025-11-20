@@ -175,8 +175,8 @@ export default function Booking() {
         timeSlotId: selectedTimeSlotId || null,
         partySize: experience.reservationType === 'table' ? data.partySize : null,
         ticketQuantity: experience.reservationType === 'ticketed' ? data.ticketQuantity : null,
-        totalAmount: experience.reservationType === 'ticketed' && experience.price
-          ? (parseFloat(experience.price) * (data.ticketQuantity || 1)).toString()
+        totalAmount: experience.price
+          ? (parseFloat(experience.price) * (experience.reservationType === 'ticketed' ? (data.ticketQuantity || 1) : (data.partySize || 1))).toString()
           : null,
         status: 'pending',
         specialRequests: data.specialRequests || null,
@@ -186,11 +186,11 @@ export default function Booking() {
       return response.json();
     },
     onSuccess: (reservation) => {
-      if (experience?.reservationType === 'ticketed' && reservation.totalAmount) {
-        // Redirect to checkout
+      // Redirect to checkout if there's a price and showPrice is enabled (advance payment)
+      if (reservation.totalAmount && experience?.showPrice !== false) {
         navigate(`/checkout/${reservation.id}`);
       } else {
-        // Direct confirmation for table reservations
+        // Direct confirmation for free reservations or pay-at-door
         toast({
           title: "Reservation Confirmed!",
           description: "You will receive a confirmation email shortly.",
@@ -377,11 +377,21 @@ export default function Booking() {
           {experience.description && (
             <p className="text-lg text-muted-foreground">{experience.description}</p>
           )}
-          {shouldShowPrice && isTicketed && experience.price && (
-            <p className="text-xl font-semibold text-foreground mt-4">
-              ${parseFloat(experience.price).toFixed(2)} per person
+          {experience.price && parseFloat(experience.price) === 0 ? (
+            <p className="text-lg font-medium text-muted-foreground mt-4" data-testid="text-no-charge">
+              No charge for booking this experience
             </p>
-          )}
+          ) : experience.price && parseFloat(experience.price) > 0 ? (
+            shouldShowPrice ? (
+              <p className="text-xl font-semibold text-foreground mt-4" data-testid="text-price">
+                ${parseFloat(experience.price).toFixed(2)} per person
+              </p>
+            ) : (
+              <p className="text-lg font-medium text-muted-foreground mt-4" data-testid="text-pay-at-door">
+                Payment collected at door (${parseFloat(experience.price).toFixed(2)} per person)
+              </p>
+            )
+          ) : null}
         </div>
 
         {/* Booking Form */}
@@ -684,7 +694,7 @@ export default function Booking() {
                         <Loader2 className="w-4 h-4 mr-2 animate-spin" />
                         Processing...
                       </>
-                    ) : isTicketed ? (
+                    ) : (experience.price && parseFloat(experience.price) > 0 && shouldShowPrice) ? (
                       'Continue to Payment'
                     ) : (
                       'Confirm Reservation'

@@ -838,29 +838,32 @@ function ExperienceForm({ experience, onSuccess }: { experience: Experience | nu
               )}
             />
 
+            <FormField
+              control={form.control}
+              name="price"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Price per Person</FormLabel>
+                  <FormControl>
+                    <Input
+                      type="number"
+                      step="0.01"
+                      placeholder="0.00"
+                      {...field}
+                      value={field.value || ""}
+                      data-testid="input-price"
+                    />
+                  </FormControl>
+                  <FormDescription>
+                    Enter 0 for free experiences. If Show Price is off, payment collected at door.
+                  </FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
             {reservationType === 'ticketed' && (
               <>
-                <FormField
-                  control={form.control}
-                  name="price"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Price per Person *</FormLabel>
-                      <FormControl>
-                        <Input
-                          type="number"
-                          step="0.01"
-                          placeholder="25.00"
-                          {...field}
-                          value={field.value || ""}
-                          data-testid="input-price"
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-
                 <FormField
                   control={form.control}
                   name="advanceBookingDays"
