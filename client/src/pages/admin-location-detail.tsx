@@ -15,8 +15,12 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage, FormDes
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { ArrowLeft, Users, Clock, Calendar, Gauge, Timer, CalendarOff, Plus, Pencil, Trash2, Loader2, Pause, Play } from "lucide-react";
-import type { Location, LocationTable, InsertLocationTable } from "@shared/schema";
-import { insertLocationTableSchema } from "@shared/schema";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import type { Location, LocationTable, InsertLocationTable, MealPeriod, InsertMealPeriod } from "@shared/schema";
+import { insertLocationTableSchema, insertMealPeriodSchema } from "@shared/schema";
+
+const MEAL_PERIOD_NAMES = ["breakfast", "lunch", "dinner", "brunch"];
 
 export default function AdminLocationDetail() {
   const params = useParams<{ id: string }>();
@@ -626,8 +630,376 @@ function TableForm({
   );
 }
 
+// Service Periods Tab (formerly Meal Periods) - Service period management for this location
 function ServicePeriodsTab({ locationId }: { locationId: string }) {
-  return <div>Service Periods for location {locationId} - Coming soon</div>;
+  const { toast } = useToast();
+  const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [editingPeriod, setEditingPeriod] = useState<MealPeriod | null>(null);
+
+  const { data: allPeriods, isLoading: periodsLoading } = useQuery<MealPeriod[]>({
+    queryKey: ["/api/meal-periods"],
+  });
+
+  const periods = allPeriods?.filter(p => p.locationId === locationId) || [];
+
+  const handleEdit = (period: MealPeriod) => {
+    setEditingPeriod(period);
+    setIsDialogOpen(true);
+  };
+
+  const handleAdd = () => {
+    setEditingPeriod(null);
+    setIsDialogOpen(true);
+  };
+
+  return (
+    <>
+      <Card>
+        <CardHeader>
+          <div className="flex items-center justify-between">
+            <CardTitle>Service Periods</CardTitle>
+            <Button
+              onClick={handleAdd}
+              data-testid="button-add-service-period"
+            >
+              <Plus className="w-4 h-4 mr-2" />
+              Add Service Period
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent>
+          {periodsLoading ? (
+            <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+              {[...Array(3)].map((_, i) => (
+                <div key={i} className="h-24 bg-muted rounded animate-pulse" />
+              ))}
+            </div>
+          ) : periods.length > 0 ? (
+            <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+              {periods.map((period) => (
+                <ServicePeriodCard
+                  key={period.id}
+                  period={period}
+                  onEdit={handleEdit}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="text-center py-12 text-muted-foreground">
+              <p>No service periods configured for this location</p>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>
+              {editingPeriod ? "Edit Service Period" : "Add New Service Period"}
+            </DialogTitle>
+            <DialogDescription>
+              {editingPeriod
+                ? "Update service period configuration"
+                : "Add a new service period to this location"}
+            </DialogDescription>
+          </DialogHeader>
+          <ServicePeriodForm
+            period={editingPeriod}
+            locationId={locationId}
+            onSuccess={() => {
+              setIsDialogOpen(false);
+              setEditingPeriod(null);
+            }}
+          />
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+function ServicePeriodCard({ period, onEdit }: { period: MealPeriod; onEdit: (period: MealPeriod) => void }) {
+  const { toast } = useToast();
+
+  const deleteMutation = useMutation({
+    mutationFn: async () => {
+      await apiRequest("DELETE", `/api/meal-periods/${period.id}`, {});
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/meal-periods"] });
+      toast({
+        title: "Service Period Deleted",
+        description: "The service period has been deleted successfully",
+      });
+    },
+    onError: (error: Error) => {
+      if (isUnauthorizedError(error)) {
+        toast({
+          title: "Unauthorized",
+          description: "You are logged out. Logging in again...",
+          variant: "destructive",
+        });
+        setTimeout(() => {
+          window.location.href = "/api/login";
+        }, 500);
+        return;
+      }
+      toast({
+        title: "Delete Failed",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+  });
+
+  return (
+    <div className="border rounded-md p-4 space-y-3 hover-elevate">
+      <div className="flex items-start justify-between">
+        <div className="flex-1">
+          <div className="flex items-center gap-2 mb-2">
+            <Badge variant="outline" className="text-sm font-semibold capitalize">
+              {period.name}
+            </Badge>
+            {!period.isActive && (
+              <Badge variant="secondary">Inactive</Badge>
+            )}
+          </div>
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Clock className="w-3 h-3" />
+            <span>{period.startTime} - {period.endTime}</span>
+          </div>
+        </div>
+        <div className="flex gap-1">
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => onEdit(period)}
+            data-testid={`button-edit-service-period-${period.id}`}
+          >
+            <Pencil className="w-3 h-3" />
+          </Button>
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                data-testid={`button-delete-service-period-${period.id}`}
+              >
+                <Trash2 className="w-3 h-3 text-destructive" />
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Delete {period.name}?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  This will permanently delete this service period. This action cannot be undone.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction
+                  onClick={() => deleteMutation.mutate()}
+                  className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                >
+                  {deleteMutation.isPending ? (
+                    <>
+                      <Loader2 className="w-3 h-3 mr-2 animate-spin" />
+                      Deleting...
+                    </>
+                  ) : (
+                    "Delete"
+                  )}
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ServicePeriodForm({ 
+  period, 
+  locationId, 
+  onSuccess 
+}: { 
+  period: MealPeriod | null; 
+  locationId: string;
+  onSuccess: () => void;
+}) {
+  const { toast } = useToast();
+
+  const form = useForm<InsertMealPeriod>({
+    resolver: zodResolver(insertMealPeriodSchema),
+    defaultValues: period ? {
+      locationId: period.locationId,
+      name: period.name,
+      startTime: period.startTime,
+      endTime: period.endTime,
+      isActive: period.isActive,
+    } : {
+      locationId: locationId,
+      name: "lunch",
+      startTime: "11:00",
+      endTime: "14:00",
+      isActive: true,
+    },
+  });
+
+  const saveMutation = useMutation({
+    mutationFn: async (data: InsertMealPeriod) => {
+      if (period) {
+        await apiRequest("PATCH", `/api/meal-periods/${period.id}`, data);
+      } else {
+        await apiRequest("POST", "/api/meal-periods", data);
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/meal-periods"] });
+      toast({
+        title: period ? "Service Period Updated" : "Service Period Created",
+        description: `The service period has been ${period ? "updated" : "created"} successfully`,
+      });
+      onSuccess();
+    },
+    onError: (error: Error) => {
+      if (isUnauthorizedError(error)) {
+        toast({
+          title: "Unauthorized",
+          description: "You are logged out. Logging in again...",
+          variant: "destructive",
+        });
+        setTimeout(() => {
+          window.location.href = "/api/login";
+        }, 500);
+        return;
+      }
+      toast({
+        title: "Save Failed",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+  });
+
+  const onSubmit = (data: InsertMealPeriod) => {
+    saveMutation.mutate(data);
+  };
+
+  return (
+    <Form {...form}>
+      <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+        <FormField
+          control={form.control}
+          name="name"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Service Period Name *</FormLabel>
+              <Select onValueChange={field.onChange} value={field.value}>
+                <FormControl>
+                  <SelectTrigger data-testid="select-service-period-name">
+                    <SelectValue placeholder="Select service period" />
+                  </SelectTrigger>
+                </FormControl>
+                <SelectContent>
+                  {MEAL_PERIOD_NAMES.map((name) => (
+                    <SelectItem key={name} value={name}>
+                      <span className="capitalize">{name}</span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+
+        <div className="grid grid-cols-2 gap-4">
+          <FormField
+            control={form.control}
+            name="startTime"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Start Time *</FormLabel>
+                <FormControl>
+                  <Input
+                    {...field}
+                    type="time"
+                    data-testid="input-start-time"
+                  />
+                </FormControl>
+                <FormDescription>
+                  Format: HH:MM (24-hour)
+                </FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <FormField
+            control={form.control}
+            name="endTime"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>End Time *</FormLabel>
+                <FormControl>
+                  <Input
+                    {...field}
+                    type="time"
+                    data-testid="input-end-time"
+                  />
+                </FormControl>
+                <FormDescription>
+                  Format: HH:MM (24-hour)
+                </FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+        </div>
+
+        <FormField
+          control={form.control}
+          name="isActive"
+          render={({ field }) => (
+            <FormItem className="flex flex-row items-start space-x-3 space-y-0 rounded-md border p-4">
+              <FormControl>
+                <Checkbox
+                  checked={field.value}
+                  onCheckedChange={field.onChange}
+                  data-testid="checkbox-is-active"
+                />
+              </FormControl>
+              <div className="space-y-1 leading-none">
+                <FormLabel>Active</FormLabel>
+                <FormDescription>
+                  Enable this service period for reservations
+                </FormDescription>
+              </div>
+            </FormItem>
+          )}
+        />
+
+        <div className="flex justify-end gap-3">
+          <Button
+            type="submit"
+            disabled={saveMutation.isPending}
+            data-testid="button-save-service-period"
+          >
+            {saveMutation.isPending ? (
+              <>
+                <Loader2 className="w-3 h-3 mr-2 animate-spin" />
+                Saving...
+              </>
+            ) : (
+              period ? "Update Service Period" : "Create Service Period"
+            )}
+          </Button>
+        </div>
+      </form>
+    </Form>
+  );
 }
 
 function OperatingHoursTab({ locationId }: { locationId: string }) {
