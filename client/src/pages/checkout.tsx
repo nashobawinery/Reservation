@@ -12,6 +12,13 @@ import { ArrowLeft, Loader2, CreditCard } from "lucide-react";
 import type { Reservation, Experience } from "@shared/schema";
 import { format } from "date-fns";
 
+function formatTo12Hour(time24: string): string {
+  const [hours, minutes] = time24.split(':').map(Number);
+  const period = hours >= 12 ? 'PM' : 'AM';
+  const hours12 = hours === 0 ? 12 : hours > 12 ? hours - 12 : hours;
+  return `${hours12}:${minutes.toString().padStart(2, '0')} ${period}`;
+}
+
 const stripePromise = import.meta.env.VITE_STRIPE_PUBLIC_KEY 
   ? loadStripe(import.meta.env.VITE_STRIPE_PUBLIC_KEY)
   : null;
@@ -82,7 +89,7 @@ function CheckoutForm({ reservation, experience }: { reservation: Reservation; e
             {reservation.reservationTime && (
               <div className="flex justify-between text-sm">
                 <span className="text-muted-foreground">Time</span>
-                <span className="font-medium">{reservation.reservationTime}</span>
+                <span className="font-medium">{formatTo12Hour(reservation.reservationTime)}</span>
               </div>
             )}
             {reservation.ticketQuantity && (

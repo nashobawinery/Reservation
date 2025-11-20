@@ -9,6 +9,13 @@ import { CheckCircle2, Calendar, Clock, Users, Mail, Phone, Loader2 } from "luci
 import type { Reservation, Experience } from "@shared/schema";
 import { format } from "date-fns";
 
+function formatTo12Hour(time24: string): string {
+  const [hours, minutes] = time24.split(':').map(Number);
+  const period = hours >= 12 ? 'PM' : 'AM';
+  const hours12 = hours === 0 ? 12 : hours > 12 ? hours - 12 : hours;
+  return `${hours12}:${minutes.toString().padStart(2, '0')} ${period}`;
+}
+
 export default function Confirmation() {
   const { id } = useParams();
 
@@ -114,7 +121,7 @@ export default function Confirmation() {
                   </div>
                   <div>
                     <p className="text-sm text-muted-foreground">Time</p>
-                    <p className="font-semibold">{reservation.reservationTime}</p>
+                    <p className="font-semibold">{formatTo12Hour(reservation.reservationTime)}</p>
                   </div>
                 </div>
               )}

@@ -17,6 +17,13 @@ import { ArrowLeft, Calendar as CalendarIcon, Clock, Users, Loader2, ExternalLin
 import type { Experience, TimeSlot } from "@shared/schema";
 import { format, addDays, startOfToday } from "date-fns";
 
+function formatTo12Hour(time24: string): string {
+  const [hours, minutes] = time24.split(':').map(Number);
+  const period = hours >= 12 ? 'PM' : 'AM';
+  const hours12 = hours === 0 ? 12 : hours > 12 ? hours - 12 : hours;
+  return `${hours12}:${minutes.toString().padStart(2, '0')} ${period}`;
+}
+
 const bookingFormSchema = z.object({
   customerName: z.string().min(2, "Name must be at least 2 characters"),
   customerEmail: z.string().email("Please enter a valid email address"),
@@ -443,7 +450,7 @@ export default function Booking() {
                             disabled={slot.available === 0}
                           >
                             <div className="flex items-center justify-between w-full gap-4">
-                              <span>{slot.time}</span>
+                              <span>{formatTo12Hour(slot.time)}</span>
                               <span className={`text-xs ${slot.available === 0 ? 'text-destructive' : slot.available && slot.available < 5 ? 'text-amber-600' : 'text-muted-foreground'}`}>
                                 {slot.available !== undefined ? (
                                   slot.available === 0 ? 'Sold Out' : `${slot.available} available`
@@ -538,7 +545,7 @@ export default function Booking() {
                                       className="w-full"
                                       data-testid={`button-time-${slot.time.replace(':', '')}`}
                                     >
-                                      {slot.time}
+                                      {formatTo12Hour(slot.time)}
                                     </Button>
                                   ))}
                                 </div>
