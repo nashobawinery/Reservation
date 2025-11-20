@@ -8,6 +8,16 @@ This project is a full-stack reservation management system for Nashoba Valley Wi
 
 Preferred communication style: Simple, everyday language.
 
+## Recent Features
+
+**Short and Long Descriptions for Experiences (November 2025)**:
+- Separated experience descriptions into `shortDescription` (200 chars max) and `longDescription` (1000 chars max) fields
+- Landing page displays shortDescription on experience cards under the image (2-line max with ellipsis)
+- Booking page displays longDescription in the experience details section after clicking "Reserve Now"
+- Implemented graceful fallback: if short/long fields are empty, falls back to legacy `description` field for backward compatibility
+- Admin form includes both textarea fields with character limits and helpful guidance text
+- Provides better content hierarchy: brief teaser on cards, detailed information on booking pages
+
 ## System Architecture
 
 ### Frontend Architecture
