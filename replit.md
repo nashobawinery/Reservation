@@ -10,6 +10,17 @@ Preferred communication style: Simple, everyday language.
 
 ## Recent Features
 
+**Display Order Control for Experiences (November 2025)**:
+- Added `displayOrder` field to experiences allowing admins to control presentation order on landing page
+- Lower displayOrder values appear first (e.g., 0, 1, 2, 3...)
+- Multi-layer validation ensures only non-negative integers are accepted:
+  - HTML5 input validation (type="number", min="0", step="1")
+  - Client-side JavaScript parsing and clamping
+  - Zod schema validation (z.number().int().min(0)) on both client and server
+  - Database constraint (NOT NULL with default 0)
+- Backend automatically sorts experiences by displayOrder (ascending), then by name
+- Admin form includes helpful description: "Lower numbers appear first on the landing page"
+
 **Short and Long Descriptions for Experiences (November 2025)**:
 - Separated experience descriptions into `shortDescription` (200 chars max) and `longDescription` (1000 chars max) fields
 - Landing page displays shortDescription on experience cards under the image (2-line max with ellipsis)
