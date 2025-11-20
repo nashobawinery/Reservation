@@ -40,6 +40,18 @@ import {
 import { db } from "./db";
 import { eq, and, desc, sql, count, inArray, notInArray } from "drizzle-orm";
 
+// Custom error for table unavailability
+export class TableUnavailableError extends Error {
+  constructor(
+    message: string,
+    public invalidTableLabels: string[],
+    public invalidTableIds: string[]
+  ) {
+    super(message);
+    this.name = "TableUnavailableError";
+  }
+}
+
 export interface IStorage {
   // User operations (required for Replit Auth)
   getUser(id: string): Promise<User | undefined>;
@@ -404,7 +416,64 @@ export class DatabaseStorage implements IStorage {
       );
   }
 
+  // Helper method to validate table availability
+  private async assertTablesAvailable(
+    tableIds: string[] | null | undefined,
+    locationId: string
+  ): Promise<void> {
+    // Skip validation if no tables specified (ticketed experience)
+    if (!tableIds || tableIds.length === 0) {
+      return;
+    }
+
+    // Fetch all requested tables
+    const tables = await db
+      .select()
+      .from(locationTables)
+      .where(inArray(locationTables.id, tableIds));
+
+    // Check if all requested tables were found
+    if (tables.length !== tableIds.length) {
+      const foundIds = tables.map(t => t.id);
+      const missingIds = tableIds.filter(id => !foundIds.includes(id));
+      throw new TableUnavailableError(
+        "One or more tables not found",
+        [],
+        missingIds
+      );
+    }
+
+    // Validate each table
+    const invalidTables = tables.filter(
+      t => !t.isActive || t.isPaused || t.locationId !== locationId
+    );
+
+    if (invalidTables.length > 0) {
+      const labels = invalidTables.map(t => t.tableLabel);
+      const ids = invalidTables.map(t => t.id);
+      const reasons: string[] = [];
+      
+      invalidTables.forEach(t => {
+        if (!t.isActive) reasons.push(`${t.tableLabel} is inactive`);
+        else if (t.isPaused) reasons.push(`${t.tableLabel} is paused`);
+        else if (t.locationId !== locationId) reasons.push(`${t.tableLabel} belongs to a different location`);
+      });
+
+      throw new TableUnavailableError(
+        `One or more tables are unavailable: ${reasons.join(", ")}`,
+        labels,
+        ids
+      );
+    }
+  }
+
   async createReservation(reservationData: InsertReservation): Promise<Reservation> {
+    // Validate table availability before creating reservation
+    await this.assertTablesAvailable(
+      reservationData.locationTableIds,
+      reservationData.locationId || ""
+    );
+
     // Normalize reservation time to ensure consistent format
     if (reservationData.reservationTime) {
       reservationData.reservationTime = this.normalizeTime(reservationData.reservationTime);
@@ -427,6 +496,18 @@ export class DatabaseStorage implements IStorage {
   }
 
   async updateReservation(id: string, updates: Partial<InsertReservation>): Promise<Reservation | undefined> {
+    // If updating locationTableIds, validate table availability
+    if (updates.locationTableIds !== undefined) {
+      // Get the current reservation to check locationId if not provided in updates
+      const current = await this.getReservation(id);
+      const locationId = updates.locationId || current?.locationId || "";
+      
+      await this.assertTablesAvailable(
+        updates.locationTableIds,
+        locationId
+      );
+    }
+
     const [reservation] = await db
       .update(reservations)
       .set({ ...updates, updatedAt: new Date() })

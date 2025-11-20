@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import Stripe from "stripe";
-import { storage } from "./storage";
+import { storage, TableUnavailableError } from "./storage";
 import { setupAuth, isAuthenticated } from "./replitAuth";
 import { sendEmail, generateReservationConfirmationEmail, generateReservationCancellationEmail } from "./email";
 import { 
@@ -1051,6 +1051,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Return the reservation (transaction is now committed with lock held throughout)
       res.status(201).json(reservation);
     } catch (error: any) {
+      // Handle table unavailability errors
+      if (error instanceof TableUnavailableError) {
+        return res.status(400).json({ 
+          message: error.message,
+          invalidTableLabels: error.invalidTableLabels,
+          invalidTableIds: error.invalidTableIds,
+          code: "TABLES_UNAVAILABLE"
+        });
+      }
+      
       // Handle specific error messages from transaction
       if (error.message === "SLOT_NO_LONGER_AVAILABLE") {
         return res.status(409).json({ 
