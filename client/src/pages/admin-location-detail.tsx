@@ -17,8 +17,8 @@ import { Badge } from "@/components/ui/badge";
 import { ArrowLeft, Users, Clock, Calendar, Gauge, Timer, CalendarOff, Plus, Pencil, Trash2, Loader2, Pause, Play } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import type { Location, LocationTable, InsertLocationTable, MealPeriod, InsertMealPeriod, OperatingHours, InsertOperatingHours, FlowControl, InsertFlowControl, TurnTimeSetting, InsertTurnTimeSetting } from "@shared/schema";
-import { insertLocationTableSchema, insertMealPeriodSchema, insertOperatingHoursSchema, insertFlowControlSchema, insertTurnTimeSettingSchema } from "@shared/schema";
+import type { Location, LocationTable, InsertLocationTable, MealPeriod, InsertMealPeriod, OperatingHours, InsertOperatingHours, FlowControl, InsertFlowControl, TurnTimeSetting, InsertTurnTimeSettings } from "@shared/schema";
+import { insertLocationTableSchema, insertMealPeriodSchema, insertOperatingHoursSchema, insertFlowControlSchema, insertTurnTimeSettingsSchema } from "@shared/schema";
 
 const MEAL_PERIOD_NAMES = ["breakfast", "lunch", "dinner", "brunch"];
 const DAYS_OF_WEEK = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -637,11 +637,9 @@ function ServicePeriodsTab({ locationId }: { locationId: string }) {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingPeriod, setEditingPeriod] = useState<MealPeriod | null>(null);
 
-  const { data: allPeriods, isLoading: periodsLoading } = useQuery<MealPeriod[]>({
-    queryKey: ["/api/meal-periods"],
+  const { data: periods, isLoading: periodsLoading } = useQuery<MealPeriod[]>({
+    queryKey: ["/api/locations", locationId, "meal-periods"],
   });
-
-  const periods = allPeriods?.filter(p => p.locationId === locationId) || [];
 
   const handleEdit = (period: MealPeriod) => {
     setEditingPeriod(period);
@@ -727,7 +725,7 @@ function ServicePeriodCard({ period, onEdit }: { period: MealPeriod; onEdit: (pe
       await apiRequest("DELETE", `/api/meal-periods/${period.id}`, {});
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/meal-periods"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/locations", period.locationId, "meal-periods"] });
       toast({
         title: "Service Period Deleted",
         description: "The service period has been deleted successfully",
@@ -857,7 +855,7 @@ function ServicePeriodForm({
       }
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/meal-periods"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/locations", locationId, "meal-periods"] });
       toast({
         title: period ? "Service Period Updated" : "Service Period Created",
         description: `The service period has been ${period ? "updated" : "created"} successfully`,
@@ -1010,15 +1008,14 @@ function OperatingHoursTab({ locationId }: { locationId: string }) {
   const [editingHours, setEditingHours] = useState<OperatingHours | null>(null);
   const [selectedMealPeriodId, setSelectedMealPeriodId] = useState<string>("");
 
-  const { data: allPeriods, isLoading: periodsLoading } = useQuery<MealPeriod[]>({
-    queryKey: ["/api/meal-periods"],
+  const { data: periods, isLoading: periodsLoading } = useQuery<MealPeriod[]>({
+    queryKey: ["/api/locations", locationId, "meal-periods"],
   });
 
   const { data: allHours, isLoading: hoursLoading } = useQuery<OperatingHours[]>({
-    queryKey: ["/api/operating-hours"],
+    queryKey: ["/api/locations", locationId, "operating-hours"],
   });
 
-  const periods = allPeriods?.filter(p => p.locationId === locationId) || [];
   const operatingHours = allHours || [];
 
   const groupedHours = operatingHours.reduce((acc, hours) => {
@@ -1087,6 +1084,7 @@ function OperatingHoursTab({ locationId }: { locationId: string }) {
                         <OperatingHoursCard
                           key={hours.id}
                           hours={hours}
+                          locationId={locationId}
                           onEdit={handleEdit}
                         />
                       ))}
@@ -1123,6 +1121,7 @@ function OperatingHoursTab({ locationId }: { locationId: string }) {
           <OperatingHoursForm
             hours={editingHours}
             mealPeriodId={selectedMealPeriodId}
+            locationId={locationId}
             onSuccess={() => {
               setIsDialogOpen(false);
               setEditingHours(null);
@@ -1135,7 +1134,7 @@ function OperatingHoursTab({ locationId }: { locationId: string }) {
   );
 }
 
-function OperatingHoursCard({ hours, onEdit }: { hours: OperatingHours; onEdit: (hours: OperatingHours) => void }) {
+function OperatingHoursCard({ hours, locationId }: { hours: OperatingHours; locationId: string; onEdit: (hours: OperatingHours) => void }) {
   const { toast } = useToast();
 
   const deleteMutation = useMutation({
@@ -1143,7 +1142,8 @@ function OperatingHoursCard({ hours, onEdit }: { hours: OperatingHours; onEdit: 
       await apiRequest("DELETE", `/api/operating-hours/${hours.id}`, {});
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/operating-hours"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/locations", locationId, "operating-hours"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/locations", locationId, "meal-periods"] });
       toast({
         title: "Operating Hours Deleted",
         description: "The operating hours have been deleted successfully",
@@ -1235,10 +1235,12 @@ function OperatingHoursCard({ hours, onEdit }: { hours: OperatingHours; onEdit: 
 function OperatingHoursForm({
   hours,
   mealPeriodId,
+  locationId,
   onSuccess
 }: {
   hours: OperatingHours | null;
   mealPeriodId: string;
+  locationId: string;
   onSuccess: () => void;
 }) {
   const { toast } = useToast();
@@ -1265,7 +1267,8 @@ function OperatingHoursForm({
       }
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/operating-hours"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/locations", locationId, "operating-hours"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/locations", locationId, "meal-periods"] });
       toast({
         title: hours ? "Operating Hours Updated" : "Operating Hours Created",
         description: `The operating hours have been ${hours ? "updated" : "created"} successfully`,
@@ -1373,11 +1376,9 @@ function FlowControlsTab({ locationId }: { locationId: string }) {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingControl, setEditingControl] = useState<FlowControl | null>(null);
 
-  const { data: allControls, isLoading: controlsLoading } = useQuery<FlowControl[]>({
-    queryKey: ["/api/flow-controls"],
+  const { data: controls, isLoading: controlsLoading } = useQuery<FlowControl[]>({
+    queryKey: ["/api/locations", locationId, "flow-controls"],
   });
-
-  const controls = allControls?.filter(c => c.locationId === locationId) || [];
 
   const handleEdit = (control: FlowControl) => {
     setEditingControl(control);
@@ -1461,7 +1462,7 @@ function FlowControlCard({ control, onEdit }: { control: FlowControl; onEdit: (c
       await apiRequest("DELETE", `/api/flow-controls/${control.id}`, {});
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/flow-controls"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/locations", control.locationId, "flow-controls"] });
       toast({
         title: "Flow Control Deleted",
         description: "The flow control has been deleted successfully",
@@ -1593,7 +1594,7 @@ function FlowControlForm({
       }
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/flow-controls"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/locations", locationId, "flow-controls"] });
       toast({
         title: control ? "Flow Control Updated" : "Flow Control Created",
         description: `The flow control has been ${control ? "updated" : "created"} successfully`,
@@ -1749,11 +1750,9 @@ function TurnTimesTab({ locationId }: { locationId: string }) {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingTurnTime, setEditingTurnTime] = useState<TurnTimeSetting | null>(null);
 
-  const { data: allTurnTimes, isLoading: timesLoading } = useQuery<TurnTimeSetting[]>({
-    queryKey: ["/api/turn-times"],
+  const { data: turnTimes, isLoading: timesLoading } = useQuery<TurnTimeSetting[]>({
+    queryKey: ["/api/locations", locationId, "turn-times"],
   });
-
-  const turnTimes = allTurnTimes?.filter(t => t.locationId === locationId) || [];
 
   const handleEdit = (time: TurnTimeSetting) => {
     setEditingTurnTime(time);
@@ -1837,7 +1836,7 @@ function TurnTimeCard({ turnTime, onEdit }: { turnTime: TurnTimeSetting; onEdit:
       await apiRequest("DELETE", `/api/turn-times/${turnTime.id}`, {});
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/turn-times"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/locations", turnTime.locationId, "turn-times"] });
       toast({
         title: "Turn Time Deleted",
         description: "The turn time has been deleted successfully",
@@ -1943,8 +1942,8 @@ function TurnTimeForm({
 }) {
   const { toast } = useToast();
 
-  const form = useForm<InsertTurnTimeSetting>({
-    resolver: zodResolver(insertTurnTimeSettingSchema),
+  const form = useForm<InsertTurnTimeSettings>({
+    resolver: zodResolver(insertTurnTimeSettingsSchema),
     defaultValues: turnTime ? {
       locationId: turnTime.locationId,
       minPartySize: turnTime.minPartySize,
@@ -1961,7 +1960,7 @@ function TurnTimeForm({
   });
 
   const saveMutation = useMutation({
-    mutationFn: async (data: InsertTurnTimeSetting) => {
+    mutationFn: async (data: InsertTurnTimeSettings) => {
       if (turnTime) {
         await apiRequest("PATCH", `/api/turn-times/${turnTime.id}`, data);
       } else {
@@ -1969,7 +1968,7 @@ function TurnTimeForm({
       }
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/turn-times"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/locations", locationId, "turn-times"] });
       toast({
         title: turnTime ? "Turn Time Updated" : "Turn Time Created",
         description: `The turn time has been ${turnTime ? "updated" : "created"} successfully`,
@@ -1996,7 +1995,7 @@ function TurnTimeForm({
     },
   });
 
-  const onSubmit = (data: InsertTurnTimeSetting) => {
+  const onSubmit = (data: InsertTurnTimeSettings) => {
     saveMutation.mutate(data);
   };
 

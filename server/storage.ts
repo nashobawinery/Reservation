@@ -111,6 +111,7 @@ export interface IStorage {
   deleteMealPeriod(id: string): Promise<void>;
   
   // Operating hours operations
+  getOperatingHoursByLocation(locationId: string): Promise<OperatingHours[]>;
   getOperatingHoursByMealPeriod(mealPeriodId: string): Promise<OperatingHours[]>;
   getAllOperatingHours(): Promise<OperatingHours[]>;
   createOperatingHours(hours: InsertOperatingHours): Promise<OperatingHours>;
@@ -568,6 +569,13 @@ export class DatabaseStorage implements IStorage {
   }
 
   // Operating hours operations
+  async getOperatingHoursByLocation(locationId: string): Promise<OperatingHours[]> {
+    const locationPeriods = await this.getMealPeriodsByLocation(locationId);
+    const periodIds = locationPeriods.map(p => p.id);
+    if (periodIds.length === 0) return [];
+    return await db.select().from(operatingHours).where(inArray(operatingHours.mealPeriodId, periodIds));
+  }
+
   async getOperatingHoursByMealPeriod(mealPeriodId: string): Promise<OperatingHours[]> {
     return await db.select().from(operatingHours).where(eq(operatingHours.mealPeriodId, mealPeriodId));
   }

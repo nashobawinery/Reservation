@@ -29,6 +29,20 @@ Preferred communication style: Simple, everyday language.
 - Admin form includes both textarea fields with character limits and helpful guidance text
 - Provides better content hierarchy: brief teaser on cards, detailed information on booking pages
 
+**Location-Specific Flow Control Management (November 2025)**:
+- Reorganized admin interface from global flow settings to location-centric workflow
+- New location detail page (`/admin/locations/:id`) with 6 tabbed sections: Tables, Service Periods, Operating Hours, Flow Controls, Turn Times, and Private Events
+- Renamed "Meal Periods" to "Service Periods" throughout the system for clearer terminology
+- Implemented location-scoped GET endpoints for server-side filtering:
+  - `/api/locations/:locationId/meal-periods`
+  - `/api/locations/:locationId/operating-hours`
+  - `/api/locations/:locationId/flow-controls`
+  - `/api/locations/:locationId/turn-times`
+- Frontend uses location-scoped React Query cache keys (e.g., `["/api/locations", locationId, "meal-periods"]`) for proper data isolation between locations
+- Write operations (POST/PATCH/DELETE) remain on global endpoints with `locationId` in request body for simplicity while maintaining data integrity
+- Cache invalidation is location-specific ensuring UI consistency after mutations
+- Added storage methods: `getMealPeriodsByLocation()`, `getOperatingHoursByLocation()`, `getFlowControlsByLocation()`, `getTurnTimeSettingsByLocation()`
+
 ## System Architecture
 
 ### Frontend Architecture

@@ -416,6 +416,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Operating hours routes (read public, write admin only)
+  app.get("/api/locations/:locationId/operating-hours", async (req, res) => {
+    try {
+      const hours = await storage.getOperatingHoursByLocation(req.params.locationId);
+      res.json(hours);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch operating hours by location: " + error.message });
+    }
+  });
+
   app.get("/api/meal-periods/:mealPeriodId/operating-hours", async (req, res) => {
     try {
       const hours = await storage.getOperatingHoursByMealPeriod(req.params.mealPeriodId);
