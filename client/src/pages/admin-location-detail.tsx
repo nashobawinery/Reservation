@@ -17,10 +17,11 @@ import { Badge } from "@/components/ui/badge";
 import { ArrowLeft, Users, Clock, Calendar, Gauge, Timer, CalendarOff, Plus, Pencil, Trash2, Loader2, Pause, Play } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import type { Location, LocationTable, InsertLocationTable, MealPeriod, InsertMealPeriod } from "@shared/schema";
-import { insertLocationTableSchema, insertMealPeriodSchema } from "@shared/schema";
+import type { Location, LocationTable, InsertLocationTable, MealPeriod, InsertMealPeriod, OperatingHours, InsertOperatingHours, FlowControl, InsertFlowControl, TurnTimeSetting, InsertTurnTimeSetting } from "@shared/schema";
+import { insertLocationTableSchema, insertMealPeriodSchema, insertOperatingHoursSchema, insertFlowControlSchema, insertTurnTimeSettingSchema } from "@shared/schema";
 
 const MEAL_PERIOD_NAMES = ["breakfast", "lunch", "dinner", "brunch"];
+const DAYS_OF_WEEK = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 export default function AdminLocationDetail() {
   const params = useParams<{ id: string }>();
@@ -1002,18 +1003,1147 @@ function ServicePeriodForm({
   );
 }
 
+// Operating Hours Tab - Operating hours for service periods at this location
 function OperatingHoursTab({ locationId }: { locationId: string }) {
-  return <div>Operating Hours for location {locationId} - Coming soon</div>;
+  const { toast } = useToast();
+  const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [editingHours, setEditingHours] = useState<OperatingHours | null>(null);
+  const [selectedMealPeriodId, setSelectedMealPeriodId] = useState<string>("");
+
+  const { data: allPeriods, isLoading: periodsLoading } = useQuery<MealPeriod[]>({
+    queryKey: ["/api/meal-periods"],
+  });
+
+  const { data: allHours, isLoading: hoursLoading } = useQuery<OperatingHours[]>({
+    queryKey: ["/api/operating-hours"],
+  });
+
+  const periods = allPeriods?.filter(p => p.locationId === locationId) || [];
+  const operatingHours = allHours || [];
+
+  const groupedHours = operatingHours.reduce((acc, hours) => {
+    if (!acc[hours.mealPeriodId]) {
+      acc[hours.mealPeriodId] = [];
+    }
+    acc[hours.mealPeriodId].push(hours);
+    return acc;
+  }, {} as Record<string, OperatingHours[]>);
+
+  const handleEdit = (hours: OperatingHours) => {
+    setEditingHours(hours);
+    setSelectedMealPeriodId(hours.mealPeriodId);
+    setIsDialogOpen(true);
+  };
+
+  const handleAdd = (mealPeriodId: string) => {
+    setEditingHours(null);
+    setSelectedMealPeriodId(mealPeriodId);
+    setIsDialogOpen(true);
+  };
+
+  return (
+    <>
+      {periodsLoading || hoursLoading ? (
+        <div className="grid gap-6">
+          {[...Array(3)].map((_, i) => (
+            <Card key={i}>
+              <CardHeader>
+                <div className="h-6 bg-muted rounded animate-pulse w-1/3" />
+              </CardHeader>
+              <CardContent>
+                <div className="h-20 bg-muted rounded animate-pulse" />
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      ) : periods.length > 0 ? (
+        <div className="grid gap-6">
+          {periods.map((period) => (
+            <Card key={period.id}>
+              <CardHeader>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <CardTitle className="text-xl capitalize">{period.name}</CardTitle>
+                    <p className="text-sm text-muted-foreground mt-1">
+                      {period.startTime} - {period.endTime}
+                    </p>
+                  </div>
+                  <Button
+                    onClick={() => handleAdd(period.id)}
+                    size="sm"
+                    data-testid={`button-add-operating-hours-${period.id}`}
+                  >
+                    <Plus className="w-3 h-3 mr-2" />
+                    Add Day
+                  </Button>
+                </div>
+              </CardHeader>
+              <CardContent>
+                {groupedHours[period.id]?.length > 0 ? (
+                  <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+                    {groupedHours[period.id]
+                      .sort((a, b) => a.dayOfWeek - b.dayOfWeek)
+                      .map((hours) => (
+                        <OperatingHoursCard
+                          key={hours.id}
+                          hours={hours}
+                          onEdit={handleEdit}
+                        />
+                      ))}
+                  </div>
+                ) : (
+                  <div className="text-center py-8 text-muted-foreground">
+                    <p>No operating hours configured for this service period</p>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      ) : (
+        <Card>
+          <CardContent className="text-center py-12">
+            <p className="text-muted-foreground">No service periods found. Create service periods first.</p>
+          </CardContent>
+        </Card>
+      )}
+
+      <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>
+              {editingHours ? "Edit Operating Hours" : "Add Operating Hours"}
+            </DialogTitle>
+            <DialogDescription>
+              {editingHours
+                ? "Update operating hours configuration"
+                : "Add operating hours for a specific day"}
+            </DialogDescription>
+          </DialogHeader>
+          <OperatingHoursForm
+            hours={editingHours}
+            mealPeriodId={selectedMealPeriodId}
+            onSuccess={() => {
+              setIsDialogOpen(false);
+              setEditingHours(null);
+              setSelectedMealPeriodId("");
+            }}
+          />
+        </DialogContent>
+      </Dialog>
+    </>
+  );
 }
 
+function OperatingHoursCard({ hours, onEdit }: { hours: OperatingHours; onEdit: (hours: OperatingHours) => void }) {
+  const { toast } = useToast();
+
+  const deleteMutation = useMutation({
+    mutationFn: async () => {
+      await apiRequest("DELETE", `/api/operating-hours/${hours.id}`, {});
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/operating-hours"] });
+      toast({
+        title: "Operating Hours Deleted",
+        description: "The operating hours have been deleted successfully",
+      });
+    },
+    onError: (error: Error) => {
+      if (isUnauthorizedError(error)) {
+        toast({
+          title: "Unauthorized",
+          description: "You are logged out. Logging in again...",
+          variant: "destructive",
+        });
+        setTimeout(() => {
+          window.location.href = "/api/login";
+        }, 500);
+        return;
+      }
+      toast({
+        title: "Delete Failed",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+  });
+
+  return (
+    <div className="border rounded-md p-4 space-y-3 hover-elevate">
+      <div className="flex items-start justify-between">
+        <div className="flex-1">
+          <div className="flex items-center gap-2 mb-2">
+            <Badge variant="outline" className="text-sm font-semibold">
+              {DAYS_OF_WEEK[hours.dayOfWeek]}
+            </Badge>
+            {!hours.isActive && (
+              <Badge variant="secondary">Inactive</Badge>
+            )}
+          </div>
+        </div>
+        <div className="flex gap-1">
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => onEdit(hours)}
+            data-testid={`button-edit-operating-hours-${hours.id}`}
+          >
+            <Pencil className="w-3 h-3" />
+          </Button>
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                data-testid={`button-delete-operating-hours-${hours.id}`}
+              >
+                <Trash2 className="w-3 h-3 text-destructive" />
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Delete {DAYS_OF_WEEK[hours.dayOfWeek]}?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  This will permanently delete these operating hours. This action cannot be undone.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction
+                  onClick={() => deleteMutation.mutate()}
+                  className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                >
+                  {deleteMutation.isPending ? (
+                    <>
+                      <Loader2 className="w-3 h-3 mr-2 animate-spin" />
+                      Deleting...
+                    </>
+                  ) : (
+                    "Delete"
+                  )}
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function OperatingHoursForm({
+  hours,
+  mealPeriodId,
+  onSuccess
+}: {
+  hours: OperatingHours | null;
+  mealPeriodId: string;
+  onSuccess: () => void;
+}) {
+  const { toast } = useToast();
+
+  const form = useForm<InsertOperatingHours>({
+    resolver: zodResolver(insertOperatingHoursSchema),
+    defaultValues: hours ? {
+      mealPeriodId: hours.mealPeriodId,
+      dayOfWeek: hours.dayOfWeek,
+      isActive: hours.isActive,
+    } : {
+      mealPeriodId: mealPeriodId,
+      dayOfWeek: 1,
+      isActive: true,
+    },
+  });
+
+  const saveMutation = useMutation({
+    mutationFn: async (data: InsertOperatingHours) => {
+      if (hours) {
+        await apiRequest("PATCH", `/api/operating-hours/${hours.id}`, data);
+      } else {
+        await apiRequest("POST", "/api/operating-hours", data);
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/operating-hours"] });
+      toast({
+        title: hours ? "Operating Hours Updated" : "Operating Hours Created",
+        description: `The operating hours have been ${hours ? "updated" : "created"} successfully`,
+      });
+      onSuccess();
+    },
+    onError: (error: Error) => {
+      if (isUnauthorizedError(error)) {
+        toast({
+          title: "Unauthorized",
+          description: "You are logged out. Logging in again...",
+          variant: "destructive",
+        });
+        setTimeout(() => {
+          window.location.href = "/api/login";
+        }, 500);
+        return;
+      }
+      toast({
+        title: "Save Failed",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+  });
+
+  const onSubmit = (data: InsertOperatingHours) => {
+    saveMutation.mutate(data);
+  };
+
+  return (
+    <Form {...form}>
+      <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+        <FormField
+          control={form.control}
+          name="dayOfWeek"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Day of Week *</FormLabel>
+              <Select onValueChange={(val) => field.onChange(parseInt(val))} value={field.value?.toString()}>
+                <FormControl>
+                  <SelectTrigger data-testid="select-day-of-week">
+                    <SelectValue placeholder="Select day" />
+                  </SelectTrigger>
+                </FormControl>
+                <SelectContent>
+                  {DAYS_OF_WEEK.map((day, idx) => (
+                    <SelectItem key={idx} value={idx.toString()}>
+                      {day}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+
+        <FormField
+          control={form.control}
+          name="isActive"
+          render={({ field }) => (
+            <FormItem className="flex flex-row items-start space-x-3 space-y-0 rounded-md border p-4">
+              <FormControl>
+                <Checkbox
+                  checked={field.value}
+                  onCheckedChange={field.onChange}
+                  data-testid="checkbox-is-active"
+                />
+              </FormControl>
+              <div className="space-y-1 leading-none">
+                <FormLabel>Active</FormLabel>
+                <FormDescription>
+                  Enable this day for reservations
+                </FormDescription>
+              </div>
+            </FormItem>
+          )}
+        />
+
+        <div className="flex justify-end gap-3">
+          <Button
+            type="submit"
+            disabled={saveMutation.isPending}
+            data-testid="button-save-operating-hours"
+          >
+            {saveMutation.isPending ? (
+              <>
+                <Loader2 className="w-3 h-3 mr-2 animate-spin" />
+                Saving...
+              </>
+            ) : (
+              hours ? "Update Operating Hours" : "Create Operating Hours"
+            )}
+          </Button>
+        </div>
+      </form>
+    </Form>
+  );
+}
+
+// Flow Controls Tab - Pacing rules for table-based reservations at this location
 function FlowControlsTab({ locationId }: { locationId: string }) {
-  return <div>Flow Controls for location {locationId} - Coming soon</div>;
+  const { toast } = useToast();
+  const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [editingControl, setEditingControl] = useState<FlowControl | null>(null);
+
+  const { data: allControls, isLoading: controlsLoading } = useQuery<FlowControl[]>({
+    queryKey: ["/api/flow-controls"],
+  });
+
+  const controls = allControls?.filter(c => c.locationId === locationId) || [];
+
+  const handleEdit = (control: FlowControl) => {
+    setEditingControl(control);
+    setIsDialogOpen(true);
+  };
+
+  const handleAdd = () => {
+    setEditingControl(null);
+    setIsDialogOpen(true);
+  };
+
+  return (
+    <>
+      <Card>
+        <CardHeader>
+          <div className="flex items-center justify-between">
+            <CardTitle>Flow Controls</CardTitle>
+            <Button
+              onClick={handleAdd}
+              data-testid="button-add-flow-control"
+            >
+              <Plus className="w-4 h-4 mr-2" />
+              Add Flow Control
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent>
+          {controlsLoading ? (
+            <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+              {[...Array(3)].map((_, i) => (
+                <div key={i} className="h-24 bg-muted rounded animate-pulse" />
+              ))}
+            </div>
+          ) : controls.length > 0 ? (
+            <div className="grid gap-3 md:grid-cols-2">
+              {controls.map((control) => (
+                <FlowControlCard
+                  key={control.id}
+                  control={control}
+                  onEdit={handleEdit}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="text-center py-12 text-muted-foreground">
+              <p>No flow controls configured for this location</p>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>
+              {editingControl ? "Edit Flow Control" : "Add New Flow Control"}
+            </DialogTitle>
+            <DialogDescription>
+              Configure pacing rules for managing reservation flow
+            </DialogDescription>
+          </DialogHeader>
+          <FlowControlForm
+            control={editingControl}
+            locationId={locationId}
+            onSuccess={() => {
+              setIsDialogOpen(false);
+              setEditingControl(null);
+            }}
+          />
+        </DialogContent>
+      </Dialog>
+    </>
+  );
 }
 
+function FlowControlCard({ control, onEdit }: { control: FlowControl; onEdit: (control: FlowControl) => void }) {
+  const { toast } = useToast();
+
+  const deleteMutation = useMutation({
+    mutationFn: async () => {
+      await apiRequest("DELETE", `/api/flow-controls/${control.id}`, {});
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/flow-controls"] });
+      toast({
+        title: "Flow Control Deleted",
+        description: "The flow control has been deleted successfully",
+      });
+    },
+    onError: (error: Error) => {
+      if (isUnauthorizedError(error)) {
+        toast({
+          title: "Unauthorized",
+          description: "You are logged out. Logging in again...",
+          variant: "destructive",
+        });
+        setTimeout(() => {
+          window.location.href = "/api/login";
+        }, 500);
+        return;
+      }
+      toast({
+        title: "Delete Failed",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+  });
+
+  return (
+    <div className="border rounded-md p-4 space-y-3 hover-elevate">
+      <div className="flex items-start justify-between">
+        <div className="flex-1 space-y-2">
+          <div className="flex items-center gap-2">
+            <Badge variant="outline">Interval: {control.intervalMinutes} min</Badge>
+            {!control.isActive && (
+              <Badge variant="secondary">Inactive</Badge>
+            )}
+          </div>
+          <div className="text-sm text-muted-foreground space-y-1">
+            {control.maxCoversPerInterval && (
+              <div>Max per interval: {control.maxCoversPerInterval} covers</div>
+            )}
+            {control.maxDailyCovers && (
+              <div>Max daily: {control.maxDailyCovers} covers</div>
+            )}
+          </div>
+        </div>
+        <div className="flex gap-1">
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => onEdit(control)}
+            data-testid={`button-edit-flow-control-${control.id}`}
+          >
+            <Pencil className="w-3 h-3" />
+          </Button>
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                data-testid={`button-delete-flow-control-${control.id}`}
+              >
+                <Trash2 className="w-3 h-3 text-destructive" />
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Delete Flow Control?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  This will permanently delete this flow control. This action cannot be undone.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction
+                  onClick={() => deleteMutation.mutate()}
+                  className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                >
+                  {deleteMutation.isPending ? (
+                    <>
+                      <Loader2 className="w-3 h-3 mr-2 animate-spin" />
+                      Deleting...
+                    </>
+                  ) : (
+                    "Delete"
+                  )}
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function FlowControlForm({
+  control,
+  locationId,
+  onSuccess
+}: {
+  control: FlowControl | null;
+  locationId: string;
+  onSuccess: () => void;
+}) {
+  const { toast } = useToast();
+
+  const form = useForm<InsertFlowControl>({
+    resolver: zodResolver(insertFlowControlSchema),
+    defaultValues: control ? {
+      locationId: control.locationId,
+      intervalMinutes: control.intervalMinutes,
+      maxCoversPerInterval: control.maxCoversPerInterval,
+      maxDailyCovers: control.maxDailyCovers,
+      isActive: control.isActive,
+    } : {
+      locationId: locationId,
+      intervalMinutes: 15,
+      maxCoversPerInterval: null,
+      maxDailyCovers: null,
+      isActive: true,
+    },
+  });
+
+  const saveMutation = useMutation({
+    mutationFn: async (data: InsertFlowControl) => {
+      if (control) {
+        await apiRequest("PATCH", `/api/flow-controls/${control.id}`, data);
+      } else {
+        await apiRequest("POST", "/api/flow-controls", data);
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/flow-controls"] });
+      toast({
+        title: control ? "Flow Control Updated" : "Flow Control Created",
+        description: `The flow control has been ${control ? "updated" : "created"} successfully`,
+      });
+      onSuccess();
+    },
+    onError: (error: Error) => {
+      if (isUnauthorizedError(error)) {
+        toast({
+          title: "Unauthorized",
+          description: "You are logged out. Logging in again...",
+          variant: "destructive",
+        });
+        setTimeout(() => {
+          window.location.href = "/api/login";
+        }, 500);
+        return;
+      }
+      toast({
+        title: "Save Failed",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+  });
+
+  const onSubmit = (data: InsertFlowControl) => {
+    saveMutation.mutate(data);
+  };
+
+  return (
+    <Form {...form}>
+      <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+        <FormField
+          control={form.control}
+          name="intervalMinutes"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Interval (Minutes) *</FormLabel>
+              <FormControl>
+                <Input
+                  {...field}
+                  type="number"
+                  min="1"
+                  onChange={(e) => field.onChange(parseInt(e.target.value))}
+                  data-testid="input-interval-minutes"
+                />
+              </FormControl>
+              <FormDescription>
+                Time interval for pacing reservations
+              </FormDescription>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+
+        <div className="grid grid-cols-2 gap-4">
+          <FormField
+            control={form.control}
+            name="maxCoversPerInterval"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Max Covers per Interval</FormLabel>
+                <FormControl>
+                  <Input
+                    {...field}
+                    type="number"
+                    min="0"
+                    value={field.value ?? ""}
+                    onChange={(e) => field.onChange(e.target.value ? parseInt(e.target.value) : null)}
+                    data-testid="input-max-covers-per-interval"
+                  />
+                </FormControl>
+                <FormDescription>
+                  Optional limit
+                </FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <FormField
+            control={form.control}
+            name="maxDailyCovers"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Max Daily Covers</FormLabel>
+                <FormControl>
+                  <Input
+                    {...field}
+                    type="number"
+                    min="0"
+                    value={field.value ?? ""}
+                    onChange={(e) => field.onChange(e.target.value ? parseInt(e.target.value) : null)}
+                    data-testid="input-max-daily-covers"
+                  />
+                </FormControl>
+                <FormDescription>
+                  Optional daily limit
+                </FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+        </div>
+
+        <FormField
+          control={form.control}
+          name="isActive"
+          render={({ field }) => (
+            <FormItem className="flex flex-row items-start space-x-3 space-y-0 rounded-md border p-4">
+              <FormControl>
+                <Checkbox
+                  checked={field.value}
+                  onCheckedChange={field.onChange}
+                  data-testid="checkbox-is-active"
+                />
+              </FormControl>
+              <div className="space-y-1 leading-none">
+                <FormLabel>Active</FormLabel>
+                <FormDescription>
+                  Enable this flow control rule
+                </FormDescription>
+              </div>
+            </FormItem>
+          )}
+        />
+
+        <div className="flex justify-end gap-3">
+          <Button
+            type="submit"
+            disabled={saveMutation.isPending}
+            data-testid="button-save-flow-control"
+          >
+            {saveMutation.isPending ? (
+              <>
+                <Loader2 className="w-3 h-3 mr-2 animate-spin" />
+                Saving...
+              </>
+            ) : (
+              control ? "Update Flow Control" : "Create Flow Control"
+            )}
+          </Button>
+        </div>
+      </form>
+    </Form>
+  );
+}
+
+// Turn Times Tab - Expected dining duration settings for this location
 function TurnTimesTab({ locationId }: { locationId: string }) {
-  return <div>Turn Times for location {locationId} - Coming soon</div>;
+  const { toast } = useToast();
+  const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [editingTurnTime, setEditingTurnTime] = useState<TurnTimeSetting | null>(null);
+
+  const { data: allTurnTimes, isLoading: timesLoading } = useQuery<TurnTimeSetting[]>({
+    queryKey: ["/api/turn-times"],
+  });
+
+  const turnTimes = allTurnTimes?.filter(t => t.locationId === locationId) || [];
+
+  const handleEdit = (time: TurnTimeSetting) => {
+    setEditingTurnTime(time);
+    setIsDialogOpen(true);
+  };
+
+  const handleAdd = () => {
+    setEditingTurnTime(null);
+    setIsDialogOpen(true);
+  };
+
+  return (
+    <>
+      <Card>
+        <CardHeader>
+          <div className="flex items-center justify-between">
+            <CardTitle>Turn Times</CardTitle>
+            <Button
+              onClick={handleAdd}
+              data-testid="button-add-turn-time"
+            >
+              <Plus className="w-4 h-4 mr-2" />
+              Add Turn Time
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent>
+          {timesLoading ? (
+            <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+              {[...Array(3)].map((_, i) => (
+                <div key={i} className="h-24 bg-muted rounded animate-pulse" />
+              ))}
+            </div>
+          ) : turnTimes.length > 0 ? (
+            <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+              {turnTimes.map((time) => (
+                <TurnTimeCard
+                  key={time.id}
+                  turnTime={time}
+                  onEdit={handleEdit}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="text-center py-12 text-muted-foreground">
+              <p>No turn times configured for this location</p>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>
+              {editingTurnTime ? "Edit Turn Time" : "Add New Turn Time"}
+            </DialogTitle>
+            <DialogDescription>
+              Configure expected dining duration for different party sizes
+            </DialogDescription>
+          </DialogHeader>
+          <TurnTimeForm
+            turnTime={editingTurnTime}
+            locationId={locationId}
+            onSuccess={() => {
+              setIsDialogOpen(false);
+              setEditingTurnTime(null);
+            }}
+          />
+        </DialogContent>
+      </Dialog>
+    </>
+  );
 }
 
+function TurnTimeCard({ turnTime, onEdit }: { turnTime: TurnTimeSetting; onEdit: (time: TurnTimeSetting) => void }) {
+  const { toast } = useToast();
+
+  const deleteMutation = useMutation({
+    mutationFn: async () => {
+      await apiRequest("DELETE", `/api/turn-times/${turnTime.id}`, {});
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/turn-times"] });
+      toast({
+        title: "Turn Time Deleted",
+        description: "The turn time has been deleted successfully",
+      });
+    },
+    onError: (error: Error) => {
+      if (isUnauthorizedError(error)) {
+        toast({
+          title: "Unauthorized",
+          description: "You are logged out. Logging in again...",
+          variant: "destructive",
+        });
+        setTimeout(() => {
+          window.location.href = "/api/login";
+        }, 500);
+        return;
+      }
+      toast({
+        title: "Delete Failed",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+  });
+
+  return (
+    <div className="border rounded-md p-4 space-y-3 hover-elevate">
+      <div className="flex items-start justify-between">
+        <div className="flex-1 space-y-2">
+          <div className="flex items-center gap-2">
+            <Badge variant="outline">
+              {turnTime.minPartySize === turnTime.maxPartySize 
+                ? `${turnTime.minPartySize} guest${turnTime.minPartySize > 1 ? 's' : ''}`
+                : `${turnTime.minPartySize}-${turnTime.maxPartySize} guests`
+              }
+            </Badge>
+            {!turnTime.isActive && (
+              <Badge variant="secondary">Inactive</Badge>
+            )}
+          </div>
+          <div className="text-sm text-muted-foreground">
+            Duration: {turnTime.durationMinutes} minutes
+          </div>
+        </div>
+        <div className="flex gap-1">
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => onEdit(turnTime)}
+            data-testid={`button-edit-turn-time-${turnTime.id}`}
+          >
+            <Pencil className="w-3 h-3" />
+          </Button>
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                data-testid={`button-delete-turn-time-${turnTime.id}`}
+              >
+                <Trash2 className="w-3 h-3 text-destructive" />
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Delete Turn Time?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  This will permanently delete this turn time setting. This action cannot be undone.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction
+                  onClick={() => deleteMutation.mutate()}
+                  className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                >
+                  {deleteMutation.isPending ? (
+                    <>
+                      <Loader2 className="w-3 h-3 mr-2 animate-spin" />
+                      Deleting...
+                    </>
+                  ) : (
+                    "Delete"
+                  )}
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function TurnTimeForm({
+  turnTime,
+  locationId,
+  onSuccess
+}: {
+  turnTime: TurnTimeSetting | null;
+  locationId: string;
+  onSuccess: () => void;
+}) {
+  const { toast } = useToast();
+
+  const form = useForm<InsertTurnTimeSetting>({
+    resolver: zodResolver(insertTurnTimeSettingSchema),
+    defaultValues: turnTime ? {
+      locationId: turnTime.locationId,
+      minPartySize: turnTime.minPartySize,
+      maxPartySize: turnTime.maxPartySize,
+      durationMinutes: turnTime.durationMinutes,
+      isActive: turnTime.isActive,
+    } : {
+      locationId: locationId,
+      minPartySize: 2,
+      maxPartySize: 4,
+      durationMinutes: 90,
+      isActive: true,
+    },
+  });
+
+  const saveMutation = useMutation({
+    mutationFn: async (data: InsertTurnTimeSetting) => {
+      if (turnTime) {
+        await apiRequest("PATCH", `/api/turn-times/${turnTime.id}`, data);
+      } else {
+        await apiRequest("POST", "/api/turn-times", data);
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/turn-times"] });
+      toast({
+        title: turnTime ? "Turn Time Updated" : "Turn Time Created",
+        description: `The turn time has been ${turnTime ? "updated" : "created"} successfully`,
+      });
+      onSuccess();
+    },
+    onError: (error: Error) => {
+      if (isUnauthorizedError(error)) {
+        toast({
+          title: "Unauthorized",
+          description: "You are logged out. Logging in again...",
+          variant: "destructive",
+        });
+        setTimeout(() => {
+          window.location.href = "/api/login";
+        }, 500);
+        return;
+      }
+      toast({
+        title: "Save Failed",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+  });
+
+  const onSubmit = (data: InsertTurnTimeSetting) => {
+    saveMutation.mutate(data);
+  };
+
+  return (
+    <Form {...form}>
+      <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+        <div className="grid grid-cols-2 gap-4">
+          <FormField
+            control={form.control}
+            name="minPartySize"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Min Party Size *</FormLabel>
+                <FormControl>
+                  <Input
+                    {...field}
+                    type="number"
+                    min="1"
+                    onChange={(e) => field.onChange(parseInt(e.target.value))}
+                    data-testid="input-min-party-size"
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <FormField
+            control={form.control}
+            name="maxPartySize"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Max Party Size *</FormLabel>
+                <FormControl>
+                  <Input
+                    {...field}
+                    type="number"
+                    min="1"
+                    onChange={(e) => field.onChange(parseInt(e.target.value))}
+                    data-testid="input-max-party-size"
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+        </div>
+
+        <FormField
+          control={form.control}
+          name="durationMinutes"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Duration (Minutes) *</FormLabel>
+              <FormControl>
+                <Input
+                  {...field}
+                  type="number"
+                  min="1"
+                  onChange={(e) => field.onChange(parseInt(e.target.value))}
+                  data-testid="input-duration-minutes"
+                />
+              </FormControl>
+              <FormDescription>
+                Expected dining duration for this party size range
+              </FormDescription>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+
+        <FormField
+          control={form.control}
+          name="isActive"
+          render={({ field }) => (
+            <FormItem className="flex flex-row items-start space-x-3 space-y-0 rounded-md border p-4">
+              <FormControl>
+                <Checkbox
+                  checked={field.value}
+                  onCheckedChange={field.onChange}
+                  data-testid="checkbox-is-active"
+                />
+              </FormControl>
+              <div className="space-y-1 leading-none">
+                <FormLabel>Active</FormLabel>
+                <FormDescription>
+                  Enable this turn time setting
+                </FormDescription>
+              </div>
+            </FormItem>
+          )}
+        />
+
+        <div className="flex justify-end gap-3">
+          <Button
+            type="submit"
+            disabled={saveMutation.isPending}
+            data-testid="button-save-turn-time"
+          >
+            {saveMutation.isPending ? (
+              <>
+                <Loader2 className="w-3 h-3 mr-2 animate-spin" />
+                Saving...
+              </>
+            ) : (
+              turnTime ? "Update Turn Time" : "Create Turn Time"
+            )}
+          </Button>
+        </div>
+      </form>
+    </Form>
+  );
+}
+
+// Private Events Tab - Information about private event conflict management
 function PrivateEventsTab({ locationId }: { locationId: string }) {
-  return <div>Private Events for location {locationId} - Coming soon</div>;
+  const [, setLocation] = useLocation();
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Private Events</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <p className="text-muted-foreground">
+          Private events for this location are managed through the Special Dates feature.
+        </p>
+        <div className="space-y-2">
+          <h4 className="font-medium">How to Block Private Events</h4>
+          <ol className="list-decimal list-inside space-y-1 text-sm text-muted-foreground">
+            <li>Navigate to Special Dates in the admin menu</li>
+            <li>Create a new special date or closure</li>
+            <li>Select this location ({locationId})</li>
+            <li>Configure the date range and closure type</li>
+            <li>Enable "Private Event" to block public reservations</li>
+          </ol>
+        </div>
+        <div className="pt-4">
+          <Button
+            onClick={() => setLocation("/admin/special-dates")}
+            data-testid="button-go-to-special-dates"
+          >
+            <Calendar className="w-4 h-4 mr-2" />
+            Go to Special Dates
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
 }

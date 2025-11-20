@@ -1,4 +1,4 @@
-import { Home, Wine, Calendar, CalendarDays, CalendarOff, CalendarX, MapPin, Settings, LogOut, Gauge, BookOpen } from "lucide-react";
+import { Home, Wine, Calendar, CalendarDays, CalendarOff, CalendarX, MapPin, Settings, LogOut, BookOpen } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import {
   Sidebar,
@@ -28,11 +28,6 @@ const menuItems = [
     title: "Locations",
     url: "/admin/locations",
     icon: MapPin,
-  },
-  {
-    title: "Flow Settings",
-    url: "/admin/flow-settings",
-    icon: Gauge,
   },
   {
     title: "Private Events",
