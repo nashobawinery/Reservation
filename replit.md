@@ -49,8 +49,14 @@ The system supports both table-based reservations (for restaurants) and ticketed
 - Created `toggleTablePause` storage method and PATCH `/api/location-tables/:id/toggle-pause` endpoint (authenticated)
 - Updated admin Locations UI with pause/unpause button showing Play icon (when paused) or Pause icon (when active)
 - Added "Paused" badge to table cards when isPaused is true
-- Modified availability engine to exclude paused tables from booking: filters `t.isActive && !t.isPaused` in both `getAvailableReservationTimes` and `getMaximumAvailablePartySize`
+- Implemented comprehensive server-side protection against booking paused tables:
+  - Availability engine filters `t.isActive && !t.isPaused` in `getAvailableReservationTimes` and `getMaximumAvailablePartySize`
+  - Reservation transaction logic filters paused tables from selection: `eq(locationTables.isPaused, false)`
+  - Created `assertTablesAvailable` helper method validating tables are active, not paused, and belong to correct location
+  - Added `TableUnavailableError` custom error class for validation failures
+  - Route handlers catch `TableUnavailableError` and return HTTP 400 with detailed error messages
 - Mutation parses JSON response for accurate toast notifications based on server state
+- E2E tested: Direct API calls to book paused tables are rejected with "SLOT_NO_LONGER_AVAILABLE" error
 
 **Experience Update Schema Fix (November 2025)**:
 - Created separate `baseExperienceSchema`, `insertExperienceSchema`, and `updateExperienceSchema` to support partial updates
