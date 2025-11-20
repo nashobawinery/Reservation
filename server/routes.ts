@@ -18,6 +18,8 @@ import {
   insertTurnTimeSettingsSchema,
   updateTurnTimeSettingsSchema,
   insertPrivateEventSchema,
+  insertSpecialDateSchema,
+  updateSpecialDateSchema,
   timeSlots,
   reservations,
   locationTables
@@ -700,6 +702,69 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json({ success: true });
     } catch (error: any) {
       res.status(500).json({ message: "Failed to delete private event: " + error.message });
+    }
+  });
+
+  // Special dates routes (read public, write admin only)
+  app.get("/api/special-dates", async (req, res) => {
+    try {
+      const specialDates = await storage.getAllSpecialDates();
+      res.json(specialDates);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch all special dates: " + error.message });
+    }
+  });
+
+  app.get("/api/special-dates/experience/:experienceId", async (req, res) => {
+    try {
+      const specialDates = await storage.getSpecialDatesByExperience(req.params.experienceId);
+      res.json(specialDates);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch special dates: " + error.message });
+    }
+  });
+
+  app.get("/api/special-dates/:id", async (req, res) => {
+    try {
+      const specialDate = await storage.getSpecialDate(req.params.id);
+      if (!specialDate) {
+        return res.status(404).json({ message: "Special date not found" });
+      }
+      res.json(specialDate);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch special date: " + error.message });
+    }
+  });
+
+  app.post("/api/special-dates", isAuthenticated, async (req, res) => {
+    try {
+      const validated = insertSpecialDateSchema.parse(req.body);
+      const specialDate = await storage.createSpecialDate(validated);
+      res.json(specialDate);
+    } catch (error: any) {
+      res.status(400).json({ message: "Failed to create special date: " + error.message });
+    }
+  });
+
+  app.patch("/api/special-dates/:id", isAuthenticated, async (req, res) => {
+    try {
+      const validated = updateSpecialDateSchema.parse(req.body);
+      const specialDate = await storage.updateSpecialDate(req.params.id, validated);
+      if (!specialDate) {
+        return res.status(404).json({ message: "Special date not found" });
+      }
+      res.json(specialDate);
+    } catch (error: any) {
+      res.status(400).json({ message: "Failed to update special date: " + error.message });
+    }
+  });
+
+  app.delete("/api/special-dates/:id", isAuthenticated, async (req, res) => {
+    try {
+      await storage.deleteSpecialDate(req.params.id);
+      res.json({ success: true });
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to delete special date: " + error.message });
     }
   });
 
