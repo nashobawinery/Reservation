@@ -1800,9 +1800,19 @@ function TurnTimesTab({ locationId }: { locationId: string }) {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingTurnTime, setEditingTurnTime] = useState<TurnTimeSettings | null>(null);
 
+  const { data: periods } = useQuery<MealPeriod[]>({
+    queryKey: ["/api/locations", locationId, "meal-periods"],
+  });
+
   const { data: turnTimes, isLoading: timesLoading } = useQuery<TurnTimeSettings[]>({
     queryKey: ["/api/locations", locationId, "turn-times"],
   });
+
+  const getPeriodName = (periodId: string | null) => {
+    if (!periodId) return "All Service Periods";
+    const period = periods?.find(p => p.id === periodId);
+    return period ? period.name : "Unknown";
+  };
 
   const handleEdit = (time: TurnTimeSettings) => {
     setEditingTurnTime(time);
@@ -1842,6 +1852,7 @@ function TurnTimesTab({ locationId }: { locationId: string }) {
                 <TurnTimeCard
                   key={time.id}
                   turnTime={time}
+                  periodName={getPeriodName(time.mealPeriodId)}
                   onEdit={handleEdit}
                 />
               ))}
@@ -1878,7 +1889,15 @@ function TurnTimesTab({ locationId }: { locationId: string }) {
   );
 }
 
-function TurnTimeCard({ turnTime, onEdit }: { turnTime: TurnTimeSettings; onEdit: (time: TurnTimeSettings) => void }) {
+function TurnTimeCard({ 
+  turnTime, 
+  periodName,
+  onEdit 
+}: { 
+  turnTime: TurnTimeSettings; 
+  periodName: string;
+  onEdit: (time: TurnTimeSettings) => void 
+}) {
   const { toast } = useToast();
 
   const deleteMutation = useMutation({
@@ -1916,7 +1935,7 @@ function TurnTimeCard({ turnTime, onEdit }: { turnTime: TurnTimeSettings; onEdit
     <div className="border rounded-md p-4 space-y-3 hover-elevate">
       <div className="flex items-start justify-between">
         <div className="flex-1 space-y-2">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <Badge variant="outline">
               {turnTime.minPartySize === turnTime.maxPartySize 
                 ? `${turnTime.minPartySize} guest${turnTime.minPartySize > 1 ? 's' : ''}`
@@ -1929,6 +1948,9 @@ function TurnTimeCard({ turnTime, onEdit }: { turnTime: TurnTimeSettings; onEdit
           </div>
           <div className="text-sm text-muted-foreground">
             Duration: {turnTime.durationMinutes} minutes
+          </div>
+          <div className="text-xs text-muted-foreground">
+            Service Period: <span className="font-medium">{periodName}</span>
           </div>
         </div>
         <div className="flex gap-1">
@@ -1992,16 +2014,22 @@ function TurnTimeForm({
 }) {
   const { toast } = useToast();
 
+  const { data: periods } = useQuery<MealPeriod[]>({
+    queryKey: ["/api/locations", locationId, "meal-periods"],
+  });
+
   const form = useForm<InsertTurnTimeSettings>({
     resolver: zodResolver(insertTurnTimeSettingsSchema),
     defaultValues: turnTime ? {
       locationId: turnTime.locationId,
+      mealPeriodId: turnTime.mealPeriodId,
       minPartySize: turnTime.minPartySize,
       maxPartySize: turnTime.maxPartySize,
       durationMinutes: turnTime.durationMinutes,
       isActive: turnTime.isActive,
     } : {
       locationId: locationId,
+      mealPeriodId: null,
       minPartySize: 2,
       maxPartySize: 4,
       durationMinutes: 90,
@@ -2052,6 +2080,35 @@ function TurnTimeForm({
   return (
     <Form {...form}>
       <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+        <FormField
+          control={form.control}
+          name="mealPeriodId"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Service Period</FormLabel>
+              <Select onValueChange={(val) => field.onChange(val === "all" ? null : val)} value={field.value || "all"}>
+                <FormControl>
+                  <SelectTrigger data-testid="select-meal-period">
+                    <SelectValue placeholder="Select service period" />
+                  </SelectTrigger>
+                </FormControl>
+                <SelectContent>
+                  <SelectItem value="all">All Service Periods</SelectItem>
+                  {periods?.map((period) => (
+                    <SelectItem key={period.id} value={period.id}>
+                      {period.name} ({period.startTime} - {period.endTime})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <FormDescription>
+                Apply to a specific service period or all periods at this location
+              </FormDescription>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+
         <div className="grid grid-cols-2 gap-4">
           <FormField
             control={form.control}

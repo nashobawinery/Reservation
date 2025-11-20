@@ -43,6 +43,7 @@ Preferred communication style: Simple, everyday language.
 - Cache invalidation is location-specific ensuring UI consistency after mutations
 - Added storage methods: `getMealPeriodsByLocation()`, `getOperatingHoursByLocation()`, `getFlowControlsByLocation()`, `getTurnTimeSettingsByLocation()`
 - Flow Controls support service-period-specific pacing: admins can assign flow controls to specific service periods (e.g., different limits for lunch vs dinner) or apply location-wide
+- Turn Times support service-period-specific durations: admins can configure different dining durations for each service period (e.g., 60min lunch vs 90min dinner) or apply location-wide
 - Fixed Operating Hours edit functionality with proper field mapping (`isOpen` instead of `isActive`)
 
 ## System Architecture
