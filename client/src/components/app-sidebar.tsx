@@ -1,4 +1,4 @@
-import { Home, Wine, Calendar, CalendarDays, CalendarOff, MapPin, Settings, LogOut, Gauge, BookOpen } from "lucide-react";
+import { Home, Wine, Calendar, CalendarDays, CalendarOff, CalendarX, MapPin, Settings, LogOut, Gauge, BookOpen } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import {
   Sidebar,
@@ -38,6 +38,11 @@ const menuItems = [
     title: "Private Events",
     url: "/admin/private-events",
     icon: CalendarOff,
+  },
+  {
+    title: "Special Dates",
+    url: "/admin/special-dates",
+    icon: CalendarX,
   },
   {
     title: "Calendar",
