@@ -42,6 +42,8 @@ Preferred communication style: Simple, everyday language.
 - Write operations (POST/PATCH/DELETE) remain on global endpoints with `locationId` in request body for simplicity while maintaining data integrity
 - Cache invalidation is location-specific ensuring UI consistency after mutations
 - Added storage methods: `getMealPeriodsByLocation()`, `getOperatingHoursByLocation()`, `getFlowControlsByLocation()`, `getTurnTimeSettingsByLocation()`
+- Flow Controls support service-period-specific pacing: admins can assign flow controls to specific service periods (e.g., different limits for lunch vs dinner) or apply location-wide
+- Fixed Operating Hours edit functionality with proper field mapping (`isOpen` instead of `isActive`)
 
 ## System Architecture
 

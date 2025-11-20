@@ -1376,9 +1376,19 @@ function FlowControlsTab({ locationId }: { locationId: string }) {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingControl, setEditingControl] = useState<FlowControl | null>(null);
 
+  const { data: periods } = useQuery<MealPeriod[]>({
+    queryKey: ["/api/locations", locationId, "meal-periods"],
+  });
+
   const { data: controls, isLoading: controlsLoading } = useQuery<FlowControl[]>({
     queryKey: ["/api/locations", locationId, "flow-controls"],
   });
+
+  const getPeriodName = (periodId: string | null) => {
+    if (!periodId) return "All Service Periods";
+    const period = periods?.find(p => p.id === periodId);
+    return period ? period.name : "Unknown";
+  };
 
   const handleEdit = (control: FlowControl) => {
     setEditingControl(control);
@@ -1412,12 +1422,13 @@ function FlowControlsTab({ locationId }: { locationId: string }) {
                 <div key={i} className="h-24 bg-muted rounded animate-pulse" />
               ))}
             </div>
-          ) : controls.length > 0 ? (
+          ) : controls && controls.length > 0 ? (
             <div className="grid gap-3 md:grid-cols-2">
               {controls.map((control) => (
                 <FlowControlCard
                   key={control.id}
                   control={control}
+                  periodName={getPeriodName(control.mealPeriodId)}
                   onEdit={handleEdit}
                 />
               ))}
@@ -1443,6 +1454,7 @@ function FlowControlsTab({ locationId }: { locationId: string }) {
           <FlowControlForm
             control={editingControl}
             locationId={locationId}
+            periods={periods || []}
             onSuccess={() => {
               setIsDialogOpen(false);
               setEditingControl(null);
@@ -1454,7 +1466,7 @@ function FlowControlsTab({ locationId }: { locationId: string }) {
   );
 }
 
-function FlowControlCard({ control, onEdit }: { control: FlowControl; onEdit: (control: FlowControl) => void }) {
+function FlowControlCard({ control, periodName, onEdit }: { control: FlowControl; periodName: string; onEdit: (control: FlowControl) => void }) {
   const { toast } = useToast();
 
   const deleteMutation = useMutation({
@@ -1493,10 +1505,15 @@ function FlowControlCard({ control, onEdit }: { control: FlowControl; onEdit: (c
       <div className="flex items-start justify-between">
         <div className="flex-1 space-y-2">
           <div className="flex items-center gap-2">
-            <Badge variant="outline">Interval: {control.intervalMinutes} min</Badge>
+            <Badge variant="outline" className="text-sm font-semibold">
+              {periodName}
+            </Badge>
             {!control.isActive && (
               <Badge variant="secondary">Inactive</Badge>
             )}
+          </div>
+          <div className="flex items-center gap-2">
+            <Badge variant="outline">Interval: {control.intervalMinutes} min</Badge>
           </div>
           <div className="text-sm text-muted-foreground space-y-1">
             {control.maxCoversPerInterval && (
@@ -1560,10 +1577,12 @@ function FlowControlCard({ control, onEdit }: { control: FlowControl; onEdit: (c
 function FlowControlForm({
   control,
   locationId,
+  periods,
   onSuccess
 }: {
   control: FlowControl | null;
   locationId: string;
+  periods: MealPeriod[];
   onSuccess: () => void;
 }) {
   const { toast } = useToast();
@@ -1572,14 +1591,16 @@ function FlowControlForm({
     resolver: zodResolver(insertFlowControlSchema),
     defaultValues: control ? {
       locationId: control.locationId,
+      mealPeriodId: control.mealPeriodId,
       intervalMinutes: control.intervalMinutes,
       maxCoversPerInterval: control.maxCoversPerInterval,
       maxDailyCovers: control.maxDailyCovers,
       isActive: control.isActive,
     } : {
       locationId: locationId,
+      mealPeriodId: null,
       intervalMinutes: 15,
-      maxCoversPerInterval: null,
+      maxCoversPerInterval: 20,
       maxDailyCovers: null,
       isActive: true,
     },
@@ -1628,6 +1649,35 @@ function FlowControlForm({
   return (
     <Form {...form}>
       <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+        <FormField
+          control={form.control}
+          name="mealPeriodId"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Service Period</FormLabel>
+              <Select onValueChange={(val) => field.onChange(val === "all" ? null : val)} value={field.value || "all"}>
+                <FormControl>
+                  <SelectTrigger data-testid="select-meal-period">
+                    <SelectValue placeholder="Select service period" />
+                  </SelectTrigger>
+                </FormControl>
+                <SelectContent>
+                  <SelectItem value="all">All Service Periods</SelectItem>
+                  {periods.map((period) => (
+                    <SelectItem key={period.id} value={period.id}>
+                      {period.name} ({period.startTime} - {period.endTime})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <FormDescription>
+                Apply to a specific service period or all periods at this location
+              </FormDescription>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+
         <FormField
           control={form.control}
           name="intervalMinutes"
