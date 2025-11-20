@@ -971,6 +971,30 @@ function ExperienceForm({ experience, onSuccess }: { experience: Experience | nu
 
         <FormField
           control={form.control}
+          name="displayOrder"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Display Order</FormLabel>
+              <FormControl>
+                <Input
+                  type="number"
+                  placeholder="0"
+                  {...field}
+                  value={field.value ?? 0}
+                  onChange={(e) => field.onChange(e.target.value ? parseInt(e.target.value) : 0)}
+                  data-testid="input-display-order"
+                />
+              </FormControl>
+              <FormDescription>
+                Lower numbers appear first on the landing page (e.g., 0, 1, 2...)
+              </FormDescription>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+
+        <FormField
+          control={form.control}
           name="isActive"
           render={({ field }) => (
             <FormItem className="flex flex-row items-center justify-between rounded-md border p-4">
