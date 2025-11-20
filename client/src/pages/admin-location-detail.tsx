@@ -17,7 +17,7 @@ import { Badge } from "@/components/ui/badge";
 import { ArrowLeft, Users, Clock, Calendar, Gauge, Timer, CalendarOff, Plus, Pencil, Trash2, Loader2, Pause, Play } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import type { Location, LocationTable, InsertLocationTable, MealPeriod, InsertMealPeriod, OperatingHours, InsertOperatingHours, FlowControl, InsertFlowControl, TurnTimeSetting, InsertTurnTimeSettings } from "@shared/schema";
+import type { Location, LocationTable, InsertLocationTable, MealPeriod, InsertMealPeriod, OperatingHours, InsertOperatingHours, FlowControl, InsertFlowControl, TurnTimeSettings, InsertTurnTimeSettings } from "@shared/schema";
 import { insertLocationTableSchema, insertMealPeriodSchema, insertOperatingHoursSchema, insertFlowControlSchema, insertTurnTimeSettingsSchema } from "@shared/schema";
 
 const MEAL_PERIOD_NAMES = ["breakfast", "lunch", "dinner", "brunch"];
@@ -1134,7 +1134,7 @@ function OperatingHoursTab({ locationId }: { locationId: string }) {
   );
 }
 
-function OperatingHoursCard({ hours, locationId }: { hours: OperatingHours; locationId: string; onEdit: (hours: OperatingHours) => void }) {
+function OperatingHoursCard({ hours, locationId, onEdit }: { hours: OperatingHours; locationId: string; onEdit: (hours: OperatingHours) => void }) {
   const { toast } = useToast();
 
   const deleteMutation = useMutation({
@@ -1177,8 +1177,8 @@ function OperatingHoursCard({ hours, locationId }: { hours: OperatingHours; loca
             <Badge variant="outline" className="text-sm font-semibold">
               {DAYS_OF_WEEK[hours.dayOfWeek]}
             </Badge>
-            {!hours.isActive && (
-              <Badge variant="secondary">Inactive</Badge>
+            {!hours.isOpen && (
+              <Badge variant="secondary">Closed</Badge>
             )}
           </div>
         </div>
@@ -1250,11 +1250,11 @@ function OperatingHoursForm({
     defaultValues: hours ? {
       mealPeriodId: hours.mealPeriodId,
       dayOfWeek: hours.dayOfWeek,
-      isActive: hours.isActive,
+      isOpen: hours.isOpen,
     } : {
       mealPeriodId: mealPeriodId,
       dayOfWeek: 1,
-      isActive: true,
+      isOpen: true,
     },
   });
 
@@ -1329,18 +1329,18 @@ function OperatingHoursForm({
 
         <FormField
           control={form.control}
-          name="isActive"
+          name="isOpen"
           render={({ field }) => (
             <FormItem className="flex flex-row items-start space-x-3 space-y-0 rounded-md border p-4">
               <FormControl>
                 <Checkbox
                   checked={field.value}
                   onCheckedChange={field.onChange}
-                  data-testid="checkbox-is-active"
+                  data-testid="checkbox-is-open"
                 />
               </FormControl>
               <div className="space-y-1 leading-none">
-                <FormLabel>Active</FormLabel>
+                <FormLabel>Open</FormLabel>
                 <FormDescription>
                   Enable this day for reservations
                 </FormDescription>
@@ -1748,13 +1748,13 @@ function FlowControlForm({
 function TurnTimesTab({ locationId }: { locationId: string }) {
   const { toast } = useToast();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
-  const [editingTurnTime, setEditingTurnTime] = useState<TurnTimeSetting | null>(null);
+  const [editingTurnTime, setEditingTurnTime] = useState<TurnTimeSettings | null>(null);
 
-  const { data: turnTimes, isLoading: timesLoading } = useQuery<TurnTimeSetting[]>({
+  const { data: turnTimes, isLoading: timesLoading } = useQuery<TurnTimeSettings[]>({
     queryKey: ["/api/locations", locationId, "turn-times"],
   });
 
-  const handleEdit = (time: TurnTimeSetting) => {
+  const handleEdit = (time: TurnTimeSettings) => {
     setEditingTurnTime(time);
     setIsDialogOpen(true);
   };
@@ -1828,7 +1828,7 @@ function TurnTimesTab({ locationId }: { locationId: string }) {
   );
 }
 
-function TurnTimeCard({ turnTime, onEdit }: { turnTime: TurnTimeSetting; onEdit: (time: TurnTimeSetting) => void }) {
+function TurnTimeCard({ turnTime, onEdit }: { turnTime: TurnTimeSettings; onEdit: (time: TurnTimeSettings) => void }) {
   const { toast } = useToast();
 
   const deleteMutation = useMutation({
@@ -1936,7 +1936,7 @@ function TurnTimeForm({
   locationId,
   onSuccess
 }: {
-  turnTime: TurnTimeSetting | null;
+  turnTime: TurnTimeSettings | null;
   locationId: string;
   onSuccess: () => void;
 }) {
