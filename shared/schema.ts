@@ -350,6 +350,59 @@ export const insertPrivateEventSchema = createInsertSchema(privateEvents).omit({
 export type InsertPrivateEvent = z.infer<typeof insertPrivateEventSchema>;
 export type PrivateEvent = typeof privateEvents.$inferSelect;
 
+// Special dates: close specific experiences for date ranges (vacations, short staffing, etc.)
+export const specialDates = pgTable("special_dates", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  experienceId: varchar("experience_id").notNull().references(() => experiences.id, { onDelete: 'cascade' }),
+  startDate: varchar("start_date", { length: 10 }).notNull(), // YYYY-MM-DD format
+  endDate: varchar("end_date", { length: 10 }), // YYYY-MM-DD format (null for single-day closures)
+  reason: text("reason"), // Optional: "Vacation", "Short Staffed", "Maintenance", etc.
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+const baseSpecialDateSchema = createInsertSchema(specialDates).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+}).extend({
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Start date must be in YYYY-MM-DD format"),
+  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "End date must be in YYYY-MM-DD format").optional().nullable(),
+});
+
+export const insertSpecialDateSchema = baseSpecialDateSchema.refine(
+  data => {
+    // If endDate is provided, it must be >= startDate
+    if (data.endDate) {
+      return data.endDate >= data.startDate;
+    }
+    return true;
+  },
+  {
+    message: "End date must be on or after start date",
+    path: ["endDate"],
+  }
+);
+
+export const updateSpecialDateSchema = baseSpecialDateSchema.partial().refine(
+  data => {
+    // Only validate if both dates are present
+    if (data.endDate && data.startDate) {
+      return data.endDate >= data.startDate;
+    }
+    return true;
+  },
+  {
+    message: "End date must be on or after start date",
+    path: ["endDate"],
+  }
+);
+
+export type InsertSpecialDate = z.infer<typeof insertSpecialDateSchema>;
+export type UpdateSpecialDate = z.infer<typeof updateSpecialDateSchema>;
+export type SpecialDate = typeof specialDates.$inferSelect;
+
 // Meal periods (breakfast, lunch, dinner, brunch) for each location
 export const mealPeriods = pgTable("meal_periods", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
