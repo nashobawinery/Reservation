@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useToast } from "@/hooks/use-toast";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -297,18 +297,34 @@ function EditReservationDialog({ open, onOpenChange, reservation }: EditReservat
 
   const form = useForm<Partial<InsertReservation>>({
     resolver: zodResolver(insertReservationSchema.partial()),
-    defaultValues: reservation ? {
-      customerName: reservation.customerName,
-      customerEmail: reservation.customerEmail,
-      customerPhone: reservation.customerPhone || "",
-      partySize: reservation.partySize || undefined,
-      ticketQuantity: reservation.ticketQuantity || undefined,
-      reservationDate: reservation.reservationDate,
-      reservationTime: reservation.reservationTime || "",
-      specialRequests: reservation.specialRequests || "",
-      status: reservation.status,
-    } : {},
+    defaultValues: {
+      customerName: "",
+      customerEmail: "",
+      customerPhone: "",
+      partySize: undefined,
+      ticketQuantity: undefined,
+      reservationDate: "",
+      reservationTime: "",
+      specialRequests: "",
+      status: "pending",
+    },
   });
+
+  useEffect(() => {
+    if (reservation) {
+      form.reset({
+        customerName: reservation.customerName,
+        customerEmail: reservation.customerEmail,
+        customerPhone: reservation.customerPhone || "",
+        partySize: reservation.partySize || undefined,
+        ticketQuantity: reservation.ticketQuantity || undefined,
+        reservationDate: reservation.reservationDate,
+        reservationTime: reservation.reservationTime || "",
+        specialRequests: reservation.specialRequests || "",
+        status: reservation.status,
+      });
+    }
+  }, [reservation, form]);
 
   const updateMutation = useMutation({
     mutationFn: async (data: Partial<InsertReservation>) => {

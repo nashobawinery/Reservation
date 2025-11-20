@@ -521,9 +521,15 @@ export class DatabaseStorage implements IStorage {
       );
     }
 
+    // Convert string date to Date object if present
+    const processedUpdates: any = { ...updates };
+    if (typeof processedUpdates.reservationDate === 'string') {
+      processedUpdates.reservationDate = new Date(processedUpdates.reservationDate);
+    }
+
     const [reservation] = await db
       .update(reservations)
-      .set({ ...updates, updatedAt: new Date() })
+      .set({ ...processedUpdates, updatedAt: new Date() })
       .where(eq(reservations.id, id))
       .returning();
     return reservation;
