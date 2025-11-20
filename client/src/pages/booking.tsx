@@ -374,8 +374,8 @@ export default function Booking() {
           <h1 className="font-serif text-3xl md:text-4xl font-semibold mb-2">
             {experience.name}
           </h1>
-          {experience.longDescription && (
-            <p className="text-lg text-muted-foreground" data-testid="text-long-description">{experience.longDescription}</p>
+          {(experience.longDescription || experience.description) && (
+            <p className="text-lg text-muted-foreground" data-testid="text-long-description">{experience.longDescription || experience.description}</p>
           )}
           {experience.price && parseFloat(experience.price) === 0 ? (
             <p className="text-lg font-medium text-muted-foreground mt-4" data-testid="text-no-charge">

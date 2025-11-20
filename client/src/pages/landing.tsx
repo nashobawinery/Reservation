@@ -143,9 +143,9 @@ function ExperienceCard({ experience }: { experience: Experience }) {
             <ExternalLink className="w-4 h-4 text-muted-foreground flex-shrink-0 ml-2" />
           )}
         </div>
-        {experience.shortDescription && (
+        {(experience.shortDescription || experience.description) && (
           <p className="text-sm text-muted-foreground mb-4 line-clamp-2" data-testid="text-short-description">
-            {experience.shortDescription}
+            {experience.shortDescription || experience.description}
           </p>
         )}
         {shouldShowPrice && experience.price && experience.reservationType === 'ticketed' && (
