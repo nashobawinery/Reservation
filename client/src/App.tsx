@@ -13,6 +13,7 @@ import Confirmation from "@/pages/confirmation";
 import AdminHome from "@/pages/admin-home";
 import AdminExperiences from "@/pages/admin-experiences";
 import AdminLocations from "@/pages/admin-locations";
+import AdminLocationDetail from "@/pages/admin-location-detail";
 import AdminFlowSettings from "@/pages/admin-flow-settings";
 import AdminPrivateEvents from "@/pages/admin-private-events";
 import AdminSpecialDates from "@/pages/admin-special-dates";
@@ -66,6 +67,9 @@ function AppContent() {
         </Route>
         <Route path="/admin/locations">
           <AdminLayout><AdminLocations /></AdminLayout>
+        </Route>
+        <Route path="/admin/locations/:id">
+          <AdminLayout><AdminLocationDetail /></AdminLayout>
         </Route>
         <Route path="/admin/flow-settings">
           <AdminLayout><AdminFlowSettings /></AdminLayout>
