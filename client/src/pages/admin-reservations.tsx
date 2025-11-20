@@ -16,7 +16,12 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Loader2, Search, CheckCircle, XCircle, Clock } from "lucide-react";
+import { Loader2, Search, CheckCircle, XCircle, Clock, Pencil } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { insertReservationSchema, type InsertReservation } from "@shared/schema";
 import type { Reservation, Experience } from "@shared/schema";
 import { format } from "date-fns";
 
@@ -25,6 +30,8 @@ export default function AdminReservations() {
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [experienceFilter, setExperienceFilter] = useState<string>("all");
+  const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
+  const [editingReservation, setEditingReservation] = useState<Reservation | null>(null);
 
   const { data: reservations, isLoading: reservationsLoading } = useQuery<Reservation[]>({
     queryKey: ["/api/reservations"],
@@ -41,6 +48,11 @@ export default function AdminReservations() {
     const matchesExperience = experienceFilter === "all" || reservation.experienceId === experienceFilter;
     return matchesSearch && matchesStatus && matchesExperience;
   }) || [];
+
+  const handleEdit = (reservation: Reservation) => {
+    setEditingReservation(reservation);
+    setIsEditDialogOpen(true);
+  };
 
   return (
     <div className="space-y-8">
@@ -127,6 +139,7 @@ export default function AdminReservations() {
                         key={reservation.id}
                         reservation={reservation}
                         experience={experience}
+                        onEdit={handleEdit}
                       />
                     );
                   })}
@@ -140,11 +153,17 @@ export default function AdminReservations() {
           )}
         </CardContent>
       </Card>
+
+      <EditReservationDialog
+        open={isEditDialogOpen}
+        onOpenChange={setIsEditDialogOpen}
+        reservation={editingReservation}
+      />
     </div>
   );
 }
 
-function ReservationRow({ reservation, experience }: { reservation: Reservation; experience?: Experience }) {
+function ReservationRow({ reservation, experience, onEdit }: { reservation: Reservation; experience?: Experience; onEdit: (reservation: Reservation) => void }) {
   const { toast } = useToast();
 
   const updateStatusMutation = useMutation({
@@ -230,6 +249,15 @@ function ReservationRow({ reservation, experience }: { reservation: Reservation;
       <TableCell>{getStatusBadge(reservation.status)}</TableCell>
       <TableCell>
         <div className="flex gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => onEdit(reservation)}
+            data-testid={`button-edit-${reservation.id}`}
+          >
+            <Pencil className="w-3 h-3 mr-2" />
+            Edit
+          </Button>
           {reservation.status !== 'confirmed' && (
             <Button
               size="sm"
@@ -255,5 +283,241 @@ function ReservationRow({ reservation, experience }: { reservation: Reservation;
         </div>
       </TableCell>
     </TableRow>
+  );
+}
+
+interface EditReservationDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  reservation: Reservation | null;
+}
+
+function EditReservationDialog({ open, onOpenChange, reservation }: EditReservationDialogProps) {
+  const { toast } = useToast();
+
+  const form = useForm<Partial<InsertReservation>>({
+    resolver: zodResolver(insertReservationSchema.partial()),
+    defaultValues: reservation ? {
+      customerName: reservation.customerName,
+      customerEmail: reservation.customerEmail,
+      customerPhone: reservation.customerPhone || "",
+      partySize: reservation.partySize || undefined,
+      ticketQuantity: reservation.ticketQuantity || undefined,
+      reservationDate: reservation.reservationDate,
+      reservationTime: reservation.reservationTime || "",
+      specialRequests: reservation.specialRequests || "",
+      status: reservation.status,
+    } : {},
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: async (data: Partial<InsertReservation>) => {
+      return await apiRequest("PUT", `/api/reservations/${reservation!.id}`, data);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/reservations"] });
+      toast({
+        title: "Reservation updated",
+        description: "The reservation has been updated successfully.",
+      });
+      onOpenChange(false);
+    },
+    onError: (error: any) => {
+      if (isUnauthorizedError(error)) {
+        toast({
+          title: "Unauthorized",
+          description: "You must be logged in to update reservations.",
+          variant: "destructive",
+        });
+      } else {
+        toast({
+          title: "Error",
+          description: error.message || "Failed to update reservation.",
+          variant: "destructive",
+        });
+      }
+    },
+  });
+
+  const onSubmit = async (data: Partial<InsertReservation>) => {
+    updateMutation.mutate(data);
+  };
+
+  if (!reservation) return null;
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-[600px] max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Edit Reservation</DialogTitle>
+          <DialogDescription>
+            Update the reservation details for {reservation.customerName}.
+          </DialogDescription>
+        </DialogHeader>
+
+        <Form {...form}>
+          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+            <div className="grid gap-4 md:grid-cols-2">
+              <FormField
+                control={form.control}
+                name="customerName"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Customer Name</FormLabel>
+                    <FormControl>
+                      <Input {...field} data-testid="input-customer-name" />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="customerEmail"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Email</FormLabel>
+                    <FormControl>
+                      <Input {...field} type="email" data-testid="input-customer-email" />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="customerPhone"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Phone</FormLabel>
+                    <FormControl>
+                      <Input {...field} data-testid="input-customer-phone" />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="partySize"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Party Size</FormLabel>
+                    <FormControl>
+                      <Input
+                        {...field}
+                        type="number"
+                        min="1"
+                        onChange={(e) => field.onChange(parseInt(e.target.value) || undefined)}
+                        value={field.value || ""}
+                        data-testid="input-party-size"
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="reservationDate"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Date</FormLabel>
+                    <FormControl>
+                      <Input {...field} type="date" data-testid="input-reservation-date" />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="reservationTime"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Time</FormLabel>
+                    <FormControl>
+                      <Input {...field} type="time" data-testid="input-reservation-time" />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="status"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Status</FormLabel>
+                    <Select
+                      value={field.value}
+                      onValueChange={field.onChange}
+                    >
+                      <FormControl>
+                        <SelectTrigger data-testid="select-status">
+                          <SelectValue placeholder="Select status" />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        <SelectItem value="pending">Pending</SelectItem>
+                        <SelectItem value="confirmed">Confirmed</SelectItem>
+                        <SelectItem value="cancelled">Cancelled</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </div>
+
+            <FormField
+              control={form.control}
+              name="specialRequests"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Special Requests</FormLabel>
+                  <FormControl>
+                    <Input {...field} data-testid="input-special-requests" />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => onOpenChange(false)}
+                disabled={updateMutation.isPending}
+                data-testid="button-cancel"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={updateMutation.isPending}
+                data-testid="button-save"
+              >
+                {updateMutation.isPending ? (
+                  <>
+                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                    Saving...
+                  </>
+                ) : (
+                  "Save Changes"
+                )}
+              </Button>
+            </DialogFooter>
+          </form>
+        </Form>
+      </DialogContent>
+    </Dialog>
   );
 }
