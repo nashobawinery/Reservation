@@ -44,6 +44,20 @@ The system supports both table-based reservations (for restaurants) and ticketed
 - Updated UI messaging to clarify that private events close the location during specified times
 - Fixed route ordering: moved check-conflicts route before :id route to prevent Express parameter matching issues
 
+**Table Pause/Unpause Feature (November 2025)**:
+- Added `isPaused` boolean field to `locationTables` schema for temporarily suspending tables from service
+- Created `toggleTablePause` storage method and PATCH `/api/location-tables/:id/toggle-pause` endpoint (authenticated)
+- Updated admin Locations UI with pause/unpause button showing Play icon (when paused) or Pause icon (when active)
+- Added "Paused" badge to table cards when isPaused is true
+- Modified availability engine to exclude paused tables from booking: filters `t.isActive && !t.isPaused` in both `getAvailableReservationTimes` and `getMaximumAvailablePartySize`
+- Mutation parses JSON response for accurate toast notifications based on server state
+
+**Experience Update Schema Fix (November 2025)**:
+- Created separate `baseExperienceSchema`, `insertExperienceSchema`, and `updateExperienceSchema` to support partial updates
+- `updateExperienceSchema` validates only when fields are explicitly being modified, allowing updates without resending unchanged fields
+- Updated storage interface and implementation to use `UpdateExperience` type
+- Added filtering to remove undefined values from updates, preventing unintended NULL assignments to database columns
+
 ## User Preferences
 
 Preferred communication style: Simple, everyday language.

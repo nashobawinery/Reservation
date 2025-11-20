@@ -15,6 +15,7 @@ import {
   type UpsertUser,
   type Experience,
   type InsertExperience,
+  type UpdateExperience,
   type TimeSlot,
   type InsertTimeSlot,
   type Reservation,
@@ -62,12 +63,13 @@ export interface IStorage {
   createLocationTable(table: InsertLocationTable): Promise<LocationTable>;
   updateLocationTable(id: string, table: Partial<InsertLocationTable>): Promise<LocationTable | undefined>;
   deleteLocationTable(id: string): Promise<void>;
+  toggleTablePause(id: string): Promise<LocationTable | undefined>;
   
   // Experience operations
   getExperiences(): Promise<Experience[]>;
   getExperience(id: string): Promise<Experience | undefined>;
   createExperience(experience: InsertExperience): Promise<Experience>;
-  updateExperience(id: string, experience: Partial<InsertExperience>): Promise<Experience | undefined>;
+  updateExperience(id: string, experience: UpdateExperience): Promise<Experience | undefined>;
   deleteExperience(id: string): Promise<void>;
   
   // Time slot operations
@@ -263,6 +265,26 @@ export class DatabaseStorage implements IStorage {
     await db.delete(locationTables).where(eq(locationTables.id, id));
   }
 
+  async toggleTablePause(id: string): Promise<LocationTable | undefined> {
+    // Get current state
+    const [currentTable] = await db
+      .select()
+      .from(locationTables)
+      .where(eq(locationTables.id, id))
+      .limit(1);
+    
+    if (!currentTable) return undefined;
+    
+    // Toggle isPaused
+    const [updatedTable] = await db
+      .update(locationTables)
+      .set({ isPaused: !currentTable.isPaused, updatedAt: new Date() })
+      .where(eq(locationTables.id, id))
+      .returning();
+    
+    return updatedTable;
+  }
+
   // Experience operations
   async getExperiences(): Promise<Experience[]> {
     return await db.select().from(experiences).orderBy(experiences.displayOrder, experiences.name);
@@ -281,10 +303,15 @@ export class DatabaseStorage implements IStorage {
     return experience;
   }
 
-  async updateExperience(id: string, updates: Partial<InsertExperience>): Promise<Experience | undefined> {
+  async updateExperience(id: string, updates: UpdateExperience): Promise<Experience | undefined> {
+    // Filter out undefined values to avoid setting columns to NULL
+    const cleanedUpdates = Object.fromEntries(
+      Object.entries(updates).filter(([_, value]) => value !== undefined)
+    );
+    
     const [experience] = await db
       .update(experiences)
-      .set({ ...updates, updatedAt: new Date() })
+      .set({ ...cleanedUpdates, updatedAt: new Date() })
       .where(eq(experiences.id, id))
       .returning();
     return experience;
@@ -622,9 +649,9 @@ export class DatabaseStorage implements IStorage {
       };
     }
 
-    // Get all tables for this location
+    // Get all tables for this location (exclude inactive and paused tables)
     const tables = await this.getLocationTablesByLocation(locationId);
-    const activeTables = tables.filter(t => t.isActive);
+    const activeTables = tables.filter(t => t.isActive && !t.isPaused);
 
     // Issue 3: Short-circuit if no tables configured
     if (activeTables.length === 0) {
@@ -781,9 +808,9 @@ export class DatabaseStorage implements IStorage {
     const date = new Date(dateStr);
     const dayOfWeek = date.getDay();
 
-    // Get all active tables for this location, sorted by priority (desc) then capacity (desc)
+    // Get all active tables for this location (exclude inactive and paused), sorted by priority (desc) then capacity (desc)
     const tables = await this.getLocationTablesByLocation(locationId);
-    const activeTables = tables.filter(t => t.isActive).sort((a, b) => {
+    const activeTables = tables.filter(t => t.isActive && !t.isPaused).sort((a, b) => {
       // Sort by priority descending, then by maxCapacity descending
       if (b.priority !== a.priority) {
         return b.priority - a.priority;

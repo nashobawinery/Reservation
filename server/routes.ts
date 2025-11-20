@@ -5,7 +5,8 @@ import { storage } from "./storage";
 import { setupAuth, isAuthenticated } from "./replitAuth";
 import { sendEmail, generateReservationConfirmationEmail, generateReservationCancellationEmail } from "./email";
 import { 
-  insertExperienceSchema, 
+  insertExperienceSchema,
+  updateExperienceSchema,
   insertReservationSchema, 
   insertLocationSchema, 
   insertLocationTableSchema, 
@@ -349,6 +350,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.patch("/api/location-tables/:id/toggle-pause", isAuthenticated, async (req, res) => {
+    try {
+      const table = await storage.toggleTablePause(req.params.id);
+      if (!table) {
+        return res.status(404).json({ message: "Table not found" });
+      }
+      res.json(table);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to toggle table pause: " + error.message });
+    }
+  });
+
   // Meal period routes (read public, write admin only)
   app.get("/api/locations/:locationId/meal-periods", async (req, res) => {
     try {
@@ -590,12 +603,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ message: "Missing required fields" });
       }
 
-      // Normalize times
-      const normalizedStartTime = normalizeTime(startTime)!;
-      const normalizedEndTime = normalizeTime(endTime)!;
+      // Normalize times (cast to string since we validated they exist)
+      const normalizedStartTime = normalizeTime(startTime as string)!;
+      const normalizedEndTime = normalizeTime(endTime as string)!;
       
       // Get all reservations for this location on this date
-      const allReservations = await storage.getReservationsByLocationAndDate(locationId, date);
+      const allReservations = await storage.getReservationsByLocationAndDate(locationId as string, date as string);
       
       // Filter reservations that overlap with the private event time range
       const conflictingReservations = allReservations.filter((reservation: typeof allReservations[0]) => {
@@ -797,7 +810,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.put("/api/experiences/:id", isAuthenticated, async (req, res) => {
     try {
-      const validated = insertExperienceSchema.partial().parse(req.body);
+      const validated = updateExperienceSchema.parse(req.body);
       const experience = await storage.updateExperience(req.params.id, validated);
       if (!experience) {
         return res.status(404).json({ message: "Experience not found" });

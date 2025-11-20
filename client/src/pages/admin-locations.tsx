@@ -12,7 +12,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage, FormDescription } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Plus, Pencil, Trash2, Loader2, Users } from "lucide-react";
+import { Plus, Pencil, Trash2, Loader2, Users, Pause, Play } from "lucide-react";
 import type { Location, LocationTable, InsertLocationTable, InsertLocation } from "@shared/schema";
 import { insertLocationTableSchema, insertLocationSchema } from "@shared/schema";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -198,6 +198,38 @@ function TableCard({
 }) {
   const { toast } = useToast();
 
+  const pauseMutation = useMutation<LocationTable, Error, void>({
+    mutationFn: async () => {
+      const res = await apiRequest("PATCH", `/api/location-tables/${table.id}/toggle-pause`, {});
+      return await res.json();
+    },
+    onSuccess: (updatedTable: LocationTable) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/location-tables"] });
+      toast({
+        title: updatedTable.isPaused ? "Table Paused" : "Table Unpaused",
+        description: `Table ${table.tableLabel} is now ${updatedTable.isPaused ? 'paused' : 'available'} for reservations`,
+      });
+    },
+    onError: (error: Error) => {
+      if (isUnauthorizedError(error)) {
+        toast({
+          title: "Unauthorized",
+          description: "You are logged out. Logging in again...",
+          variant: "destructive",
+        });
+        setTimeout(() => {
+          window.location.href = "/api/login";
+        }, 500);
+        return;
+      }
+      toast({
+        title: "Update Failed",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+  });
+
   const deleteMutation = useMutation({
     mutationFn: async () => {
       await apiRequest("DELETE", `/api/location-tables/${table.id}`, {});
@@ -248,6 +280,9 @@ function TableCard({
             {!table.isActive && (
               <Badge variant="secondary">Inactive</Badge>
             )}
+            {table.isPaused && (
+              <Badge variant="secondary">Paused</Badge>
+            )}
           </div>
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <Users className="w-3 h-3" />
@@ -270,6 +305,22 @@ function TableCard({
             data-testid={`button-edit-table-${table.id}`}
           >
             <Pencil className="w-3 h-3" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => pauseMutation.mutate()}
+            disabled={pauseMutation.isPending}
+            data-testid={`button-pause-table-${table.id}`}
+            title={table.isPaused ? "Unpause table" : "Pause table"}
+          >
+            {pauseMutation.isPending ? (
+              <Loader2 className="w-3 h-3 animate-spin" />
+            ) : table.isPaused ? (
+              <Play className="w-3 h-3" />
+            ) : (
+              <Pause className="w-3 h-3" />
+            )}
           </Button>
           <AlertDialog>
             <AlertDialogTrigger asChild>

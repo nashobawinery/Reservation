@@ -85,6 +85,7 @@ export const locationTables = pgTable("location_tables", {
   maxCapacity: integer("max_capacity").notNull(), // maximum party size
   combinableWith: text("combinable_with").array().default(sql`'{}'::text[]`), // Array of table IDs that can combine with this one
   priority: integer("priority").notNull().default(0), // Higher priority tables are selected first
+  isPaused: boolean("is_paused").notNull().default(false), // Temporarily pause table from being used
   isActive: boolean("is_active").notNull().default(true),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
@@ -154,7 +155,7 @@ export const experiences = pgTable("experiences", {
   updatedAt: timestamp("updated_at").defaultNow(),
 });
 
-export const insertExperienceSchema = createInsertSchema(experiences).omit({
+const baseExperienceSchema = createInsertSchema(experiences).omit({
   id: true,
   createdAt: true,
   updatedAt: true,
@@ -163,7 +164,9 @@ export const insertExperienceSchema = createInsertSchema(experiences).omit({
   shortDescription: z.string().max(200).optional().nullable(),
   longDescription: z.string().max(1000).optional().nullable(),
   externalUrl: z.string().url("Please enter a valid URL (e.g., https://example.com)").optional().nullable().or(z.literal("")),
-}).refine(
+});
+
+export const insertExperienceSchema = baseExperienceSchema.refine(
   data => {
     // If external, require valid externalUrl
     if (data.isExternal) {
@@ -201,7 +204,48 @@ export const insertExperienceSchema = createInsertSchema(experiences).omit({
   }
 );
 
+export const updateExperienceSchema = baseExperienceSchema.partial().refine(
+  data => {
+    // If external is being set to true, require valid externalUrl
+    if (data.isExternal === true) {
+      return !!data.externalUrl && data.externalUrl.trim().length > 0;
+    }
+    return true;
+  },
+  {
+    message: "External URL is required for external experiences",
+    path: ["externalUrl"],
+  }
+).refine(
+  data => {
+    // If isExternal is being set to false AND locationId is provided (or being cleared), require locationId
+    // Only validate if isExternal is explicitly being changed to false in this update
+    if (data.isExternal === false && data.locationId !== undefined) {
+      return !!data.locationId;
+    }
+    return true;
+  },
+  {
+    message: "Location is required for internal bookings",
+    path: ["locationId"],
+  }
+).refine(
+  data => {
+    // If isExternal is being set to false AND reservationType is provided (or being cleared), require reservationType
+    // Only validate if isExternal is explicitly being changed to false in this update
+    if (data.isExternal === false && data.reservationType !== undefined) {
+      return !!data.reservationType;
+    }
+    return true;
+  },
+  {
+    message: "Reservation type is required for internal bookings",
+    path: ["reservationType"],
+  }
+);
+
 export type InsertExperience = z.infer<typeof insertExperienceSchema>;
+export type UpdateExperience = z.infer<typeof updateExperienceSchema>;
 export type Experience = typeof experiences.$inferSelect;
 
 // Time slots for ticketed events (e.g., Tours at 1pm and 3pm on Saturdays)
