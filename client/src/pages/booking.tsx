@@ -186,8 +186,8 @@ export default function Booking() {
       return response.json();
     },
     onSuccess: (reservation) => {
-      // Redirect to checkout if there's a price and showPrice is enabled (advance payment)
-      if (reservation.totalAmount && experience?.showPrice !== false) {
+      // Redirect to checkout if there's a price > 0 and showPrice is enabled (advance payment)
+      if (reservation.totalAmount && parseFloat(reservation.totalAmount) > 0 && experience?.showPrice !== false) {
         navigate(`/checkout/${reservation.id}`);
       } else {
         // Direct confirmation for free reservations or pay-at-door

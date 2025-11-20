@@ -936,14 +936,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ message: "Reservation date is required" });
       }
       
+      // Fetch experience to determine reservation type
+      const experience = await storage.getExperience(validated.experienceId);
+      if (!experience) {
+        return res.status(404).json({ message: "Experience not found" });
+      }
+      
       // Validate required fields based on reservation type
-      const hasPayment = validated.totalAmount && parseFloat(validated.totalAmount) > 0;
       const hasTickets = validated.ticketQuantity != null && validated.ticketQuantity > 0;
       const hasPartySize = validated.partySize != null && validated.partySize > 0;
+      const isTicketed = experience.reservationType === 'ticketed';
       
       let reservation;
       
-      if (hasPayment || hasTickets) {
+      if (isTicketed) {
         // Ticketed event - Perform entire check-and-insert in ONE transaction
         if (!hasTickets) {
           return res.status(400).json({ message: "Ticket quantity is required for ticketed events" });
