@@ -950,12 +950,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
         
         // Perform entire check-and-insert in ONE transaction to prevent race conditions
         reservation = await db.transaction(async (tx) => {
-          // Lock all active tables for the location
+          // Lock all active and non-paused tables for the location
           const availableTables = await tx.select()
             .from(locationTables)
             .where(and(
               eq(locationTables.locationId, validated.locationId!),
-              eq(locationTables.isActive, true)
+              eq(locationTables.isActive, true),
+              eq(locationTables.isPaused, false)
             ))
             .for('update');
           
