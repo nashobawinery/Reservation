@@ -51,6 +51,11 @@ export default function AdminLocations() {
     setIsLocationDialogOpen(true);
   };
 
+  const handleCreateLocation = () => {
+    setEditingLocation(null);
+    setIsLocationDialogOpen(true);
+  };
+
   const groupedTables = allTables?.reduce((acc, table) => {
     if (!acc[table.locationId]) {
       acc[table.locationId] = [];
@@ -66,6 +71,13 @@ export default function AdminLocations() {
           <h1 className="font-serif text-3xl md:text-4xl font-semibold mb-2">Locations & Tables</h1>
           <p className="text-muted-foreground">Manage dining locations and their table inventory</p>
         </div>
+        <Button
+          onClick={handleCreateLocation}
+          data-testid="button-create-location"
+        >
+          <Plus className="w-4 h-4 mr-2" />
+          Create Location
+        </Button>
       </div>
 
       {locationsLoading || tablesLoading ? (
@@ -169,9 +181,9 @@ export default function AdminLocations() {
       <Dialog open={isLocationDialogOpen} onOpenChange={setIsLocationDialogOpen}>
         <DialogContent className="max-w-2xl">
           <DialogHeader>
-            <DialogTitle>Edit Location Settings</DialogTitle>
+            <DialogTitle>{editingLocation ? "Edit Location Settings" : "Create New Location"}</DialogTitle>
             <DialogDescription>
-              Update location configuration including reservation close time
+              {editingLocation ? "Update location configuration including reservation close time" : "Add a new dining location to the system"}
             </DialogDescription>
           </DialogHeader>
           <LocationForm
