@@ -11,6 +11,7 @@ import {
   flowControls,
   turnTimeSettings,
   privateEvents,
+  specialDates,
   type User,
   type UpsertUser,
   type Experience,
@@ -36,6 +37,9 @@ import {
   type InsertTurnTimeSettings,
   type PrivateEvent,
   type InsertPrivateEvent,
+  type SpecialDate,
+  type InsertSpecialDate,
+  type UpdateSpecialDate,
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, and, desc, sql, count, inArray, notInArray } from "drizzle-orm";
@@ -138,6 +142,15 @@ export interface IStorage {
   createPrivateEvent(event: InsertPrivateEvent): Promise<PrivateEvent>;
   updatePrivateEvent(id: string, event: Partial<InsertPrivateEvent>): Promise<PrivateEvent | undefined>;
   deletePrivateEvent(id: string): Promise<void>;
+  
+  // Special dates operations
+  getSpecialDatesByExperience(experienceId: string): Promise<SpecialDate[]>;
+  getSpecialDatesByDate(experienceId: string, dateStr: string): Promise<SpecialDate[]>;
+  getAllSpecialDates(): Promise<SpecialDate[]>;
+  getSpecialDate(id: string): Promise<SpecialDate | undefined>;
+  createSpecialDate(specialDate: InsertSpecialDate): Promise<SpecialDate>;
+  updateSpecialDate(id: string, specialDate: UpdateSpecialDate): Promise<SpecialDate | undefined>;
+  deleteSpecialDate(id: string): Promise<void>;
   
   // Availability operations
   getAvailableReservationTimes(locationId: string, dateStr: string, partySize: number, experienceId?: string): Promise<{
@@ -684,6 +697,53 @@ export class DatabaseStorage implements IStorage {
 
   async deletePrivateEvent(id: string): Promise<void> {
     await db.delete(privateEvents).where(eq(privateEvents.id, id));
+  }
+
+  // Special dates operations
+  async getSpecialDatesByExperience(experienceId: string): Promise<SpecialDate[]> {
+    return await db.select().from(specialDates).where(eq(specialDates.experienceId, experienceId));
+  }
+
+  async getSpecialDatesByDate(experienceId: string, dateStr: string): Promise<SpecialDate[]> {
+    return await db.select().from(specialDates).where(
+      and(
+        eq(specialDates.experienceId, experienceId),
+        eq(specialDates.isActive, true),
+        sql`${specialDates.startDate} <= ${dateStr}`,
+        sql`(${specialDates.endDate} IS NULL OR ${specialDates.endDate} >= ${dateStr})`
+      )
+    );
+  }
+
+  async getAllSpecialDates(): Promise<SpecialDate[]> {
+    return await db.select().from(specialDates).orderBy(desc(specialDates.startDate));
+  }
+
+  async getSpecialDate(id: string): Promise<SpecialDate | undefined> {
+    const [specialDate] = await db.select().from(specialDates).where(eq(specialDates.id, id));
+    return specialDate;
+  }
+
+  async createSpecialDate(specialDateData: InsertSpecialDate): Promise<SpecialDate> {
+    const [specialDate] = await db.insert(specialDates).values(specialDateData).returning();
+    return specialDate;
+  }
+
+  async updateSpecialDate(id: string, specialDateData: UpdateSpecialDate): Promise<SpecialDate | undefined> {
+    const filteredUpdates = Object.fromEntries(
+      Object.entries(specialDateData).filter(([_, v]) => v !== undefined)
+    );
+    
+    const [specialDate] = await db
+      .update(specialDates)
+      .set({ ...filteredUpdates, updatedAt: new Date() })
+      .where(eq(specialDates.id, id))
+      .returning();
+    return specialDate;
+  }
+
+  async deleteSpecialDate(id: string): Promise<void> {
+    await db.delete(specialDates).where(eq(specialDates.id, id));
   }
 
   // Availability operations
