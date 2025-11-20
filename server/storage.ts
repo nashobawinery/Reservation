@@ -779,6 +779,16 @@ export class DatabaseStorage implements IStorage {
           privateEventMessage: experience.privateEventMessage,
         };
       }
+      
+      // Check for special dates that close this experience
+      const specialDatesForDate = await this.getSpecialDatesByDate(experienceId, dateStr);
+      if (specialDatesForDate.length > 0) {
+        // Experience is closed on this date
+        return { 
+          availableTimes: [], 
+          messages: customMessages ? { closedMessage: customMessages.closedMessage } : undefined 
+        };
+      }
     }
 
     // Get location to check reservation close time
