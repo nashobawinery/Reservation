@@ -46,6 +46,13 @@ Preferred communication style: Simple, everyday language.
 - Turn Times support service-period-specific durations: admins can configure different dining durations for each service period (e.g., 60min lunch vs 90min dinner) or apply location-wide
 - Fixed Operating Hours edit functionality with proper field mapping (`isOpen` instead of `isActive`)
 
+**12-Hour Time Format for Customer-Facing Pages (November 2025)**:
+- Converted all customer-facing reservation times from 24-hour (military) format to 12-hour format with AM/PM
+- Implemented `formatTo12Hour()` utility function across booking, checkout, and confirmation pages
+- Examples: "14:00" → "2:00 PM", "09:30" → "9:30 AM", "00:00" → "12:00 AM"
+- Admin pages intentionally kept in 24-hour format for operational precision
+- Improves user experience and readability for non-technical customers
+
 ## System Architecture
 
 ### Frontend Architecture
@@ -89,6 +96,77 @@ Preferred communication style: Simple, everyday language.
 
 **Reservation Types**: Table-based and Ticketed.
 **Status Flow**: `pending`, `confirmed`, `cancelled`.
+
+## Blocking System: Special Dates vs Private Events
+
+The system provides two distinct mechanisms for blocking reservations, each serving different operational needs:
+
+### Special Dates (Experience-Specific Closures)
+
+**Purpose**: Block a specific experience for a date range without affecting other experiences or locations.
+
+**Schema**: `special_dates` table
+- `experienceId`: References a specific experience (foreign key with cascade delete)
+- `startDate`, `endDate`: Date range in YYYY-MM-DD format (endDate nullable for single-day closures)
+- `reason`: Optional description (e.g., "Holiday Closure", "Maintenance", "Short Staffed")
+- `isActive`: Boolean flag to enable/disable without deletion
+
+**Management**: Centralized admin page at `/admin/special-dates`
+- Filter and manage closures by experience
+- Create date ranges for vacations, maintenance, or staffing issues
+- Affects only the selected experience
+
+**Use Cases**:
+- "Wine Tasting closed December 25-26 for holiday"
+- "Distillery Tour unavailable July 1-7 for equipment maintenance"
+- "Brewery Experience closed October 15 due to short staffing"
+
+**Availability Logic** (`server/storage.ts`):
+- `getSpecialDatesByDate()` checks if a date falls within any active special date range for an experience
+- If active special dates exist, `getAvailableReservationTimes()` returns empty availability with closure message
+- Customers see the experience's custom `closedMessage` or default unavailability text
+
+### Private Events (Location-Specific Blockings)
+
+**Purpose**: Block an entire location (all tables/experiences) for a specific time period due to private parties or events.
+
+**Schema**: `privateEvents` table
+- `locationId`: References the physical location
+- `eventDate`: Single date in YYYY-MM-DD format
+- `startTime`, `endTime`: Time range in HH:MM format (24-hour)
+- `eventName`, `notes`: Event details for internal reference
+- `isActive`: Boolean flag to enable/disable
+
+**Management**: Location Detail page at `/admin/locations/:id`, Private Events tab (6th tab)
+- Scoped to a single location for focused management
+- Create time-bound blockings within a day
+- Affects ALL table-based reservations at that location
+
+**Use Cases**:
+- "J's Restaurant unavailable December 15, 5:00 PM - 9:00 PM for Smith Wedding Reception"
+- "The Pavilion blocked June 20, 12:00 PM - 4:00 PM for Corporate Event"
+- "The Knoll closed July 4, 6:00 PM - 11:00 PM for Private Anniversary Dinner"
+
+**Availability Logic** (`server/storage.ts`):
+- `getPrivateEventsByLocation()` retrieves active events for a location and date
+- Checks if requested reservation time overlaps with any private event time range
+- If conflict detected, time slot is excluded from available times or displays `privateEventMessage`
+- Prevents double-booking during reserved periods
+
+### Key Differences Summary
+
+| Aspect | Special Dates | Private Events |
+|--------|---------------|----------------|
+| **Scope** | Experience-specific | Location-specific |
+| **Granularity** | Full day(s) | Time range within a day |
+| **Admin UI** | Global page (`/admin/special-dates`) | Location Detail page, 6th tab |
+| **Affects** | Single experience only | All table reservations at location |
+| **Duration** | Single day or multi-day range | Hours within a single day |
+| **Primary Use** | Vacations, maintenance, closures | Private parties, corporate events |
+
+**Decision Guide**:
+- **Use Special Dates** when a specific activity (Wine Tasting, Tour) cannot operate
+- **Use Private Events** when the entire venue is booked for a private function
 
 ## External Dependencies
 
