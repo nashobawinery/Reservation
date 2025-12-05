@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Calendar, Wine, Users, DollarSign } from "lucide-react";
+import { format } from "date-fns";
 import type { Reservation, Experience } from "@shared/schema";
 
 export default function AdminHome() {
@@ -121,7 +122,7 @@ export default function AdminHome() {
                     </div>
                     <div className="text-right">
                       <p className="text-sm font-medium">
-                        {new Date(reservation.reservationDate).toLocaleDateString()}
+                        {format(new Date(reservation.reservationDate), "M/d/yyyy")}
                       </p>
                       <p className="text-xs text-muted-foreground capitalize">{reservation.status}</p>
                     </div>
