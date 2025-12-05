@@ -24,6 +24,7 @@ import AdminDocumentation from "@/pages/admin-documentation";
 import AdminCustomers from "@/pages/admin-customers";
 import AdminCustomerDetail from "@/pages/admin-customer-detail";
 import AdminUsers from "@/pages/admin-users";
+import AdminClubs from "@/pages/admin-clubs";
 import NotFound from "@/pages/not-found";
 
 function AdminLayout({ children }: { children: React.ReactNode }) {
@@ -103,6 +104,9 @@ function AppContent() {
         </Route>
         <Route path="/admin/users">
           <AdminLayout><AdminUsers /></AdminLayout>
+        </Route>
+        <Route path="/admin/clubs">
+          <AdminLayout><AdminClubs /></AdminLayout>
         </Route>
         
         {/* 404 */}
