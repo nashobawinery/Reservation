@@ -208,6 +208,7 @@ export const experiences = pgTable("experiences", {
   closedMessage: text("closed_message"), // Custom message when location is closed
   fullyBookedMessage: text("fully_booked_message"), // Custom message when fully booked
   privateEventMessage: text("private_event_message"), // Custom message for private events
+  pointsEarned: integer("points_earned").notNull().default(0), // Loyalty points earned when booking this experience
   displayOrder: integer("display_order").notNull().default(0),
   isActive: boolean("is_active").notNull().default(true),
   createdAt: timestamp("created_at").defaultNow(),
@@ -224,6 +225,7 @@ const baseExperienceSchema = createInsertSchema(experiences).omit({
   longDescription: z.string().max(1000).optional().nullable(),
   externalUrl: z.string().url("Please enter a valid URL (e.g., https://example.com)").optional().nullable().or(z.literal("")),
   displayOrder: z.number().int().min(0, "Display order must be a non-negative number").default(0),
+  pointsEarned: z.number().int().min(0, "Points must be a non-negative number").default(0),
 });
 
 export const insertExperienceSchema = baseExperienceSchema.refine(
@@ -640,3 +642,48 @@ export const insertCustomerVisitSchema = createInsertSchema(customerVisits).omit
 
 export type InsertCustomerVisit = z.infer<typeof insertCustomerVisitSchema>;
 export type CustomerVisit = typeof customerVisits.$inferSelect;
+
+// Experience discount codes
+export const experienceDiscounts = pgTable("experience_discounts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  experienceId: varchar("experience_id").notNull().references(() => experiences.id, { onDelete: 'cascade' }),
+  code: varchar("code", { length: 50 }).notNull(), // Discount code (e.g., "WINE20")
+  discountType: text("discount_type").notNull(), // 'percentage' | 'fixed'
+  discountValue: decimal("discount_value", { precision: 10, scale: 2 }).notNull(), // Amount (e.g., 20 for 20% or $20)
+  maxUses: integer("max_uses"), // Optional: maximum number of times this code can be used (null = unlimited)
+  usedCount: integer("used_count").notNull().default(0), // Number of times this code has been used
+  validFrom: varchar("valid_from", { length: 10 }), // Optional: start date (YYYY-MM-DD)
+  validUntil: varchar("valid_until", { length: 10 }), // Optional: end date (YYYY-MM-DD)
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+export const insertExperienceDiscountSchema = createInsertSchema(experienceDiscounts).omit({
+  id: true,
+  usedCount: true,
+  createdAt: true,
+  updatedAt: true,
+}).extend({
+  code: z.string().min(1, "Discount code is required").max(50, "Discount code must be 50 characters or less").transform(val => val.toUpperCase()),
+  discountType: z.enum(['percentage', 'fixed']),
+  discountValue: z.string().refine(val => !isNaN(parseFloat(val)) && parseFloat(val) > 0, "Discount value must be a positive number"),
+  validFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be in YYYY-MM-DD format").optional().nullable(),
+  validUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be in YYYY-MM-DD format").optional().nullable(),
+});
+
+export const updateExperienceDiscountSchema = createInsertSchema(experienceDiscounts).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+}).partial().extend({
+  code: z.string().min(1, "Discount code is required").max(50, "Discount code must be 50 characters or less").transform(val => val.toUpperCase()).optional(),
+  discountType: z.enum(['percentage', 'fixed']).optional(),
+  discountValue: z.string().refine(val => val === undefined || (!isNaN(parseFloat(val)) && parseFloat(val) > 0), "Discount value must be a positive number").optional(),
+  validFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be in YYYY-MM-DD format").optional().nullable(),
+  validUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be in YYYY-MM-DD format").optional().nullable(),
+});
+
+export type InsertExperienceDiscount = z.infer<typeof insertExperienceDiscountSchema>;
+export type UpdateExperienceDiscount = z.infer<typeof updateExperienceDiscountSchema>;
+export type ExperienceDiscount = typeof experienceDiscounts.$inferSelect;
