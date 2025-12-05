@@ -96,7 +96,7 @@ export default function Landing() {
               {footerLinks.sort((a, b) => a.displayOrder - b.displayOrder).map((link) => (
                 <a
                   key={link.id}
-                  href={link.linkUrl}
+                  href={link.url}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors"

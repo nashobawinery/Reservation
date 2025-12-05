@@ -67,7 +67,7 @@ export default function AdminSettings() {
 
   const footerLinkFormSchema = insertFooterLinkSchema.extend({
     name: z.string().min(1, "Link name is required"),
-    linkUrl: z.string().url("Please enter a valid URL"),
+    url: z.string().url("Please enter a valid URL"),
   });
 
   const footerLinkForm = useForm<InsertFooterLink>({
@@ -75,7 +75,7 @@ export default function AdminSettings() {
     defaultValues: {
       name: "",
       iconUrl: "",
-      linkUrl: "",
+      url: "",
       displayOrder: 0,
     },
   });
@@ -230,7 +230,7 @@ export default function AdminSettings() {
       footerLinkForm.reset({
         name: link.name,
         iconUrl: link.iconUrl || "",
-        linkUrl: link.linkUrl,
+        url: link.url,
         displayOrder: link.displayOrder,
       });
     } else {
@@ -238,7 +238,7 @@ export default function AdminSettings() {
       footerLinkForm.reset({
         name: "",
         iconUrl: "",
-        linkUrl: "",
+        url: "",
         displayOrder: footerLinks.length,
       });
     }
@@ -687,12 +687,12 @@ export default function AdminSettings() {
                       <div className="flex-1 min-w-0">
                         <p className="font-medium truncate">{link.name}</p>
                         <a 
-                          href={link.linkUrl} 
+                          href={link.url} 
                           target="_blank" 
                           rel="noopener noreferrer"
                           className="text-sm text-muted-foreground hover:text-primary flex items-center gap-1 truncate"
                         >
-                          {link.linkUrl}
+                          {link.url}
                           <ExternalLink className="w-3 h-3 flex-shrink-0" />
                         </a>
                       </div>
@@ -765,7 +765,7 @@ export default function AdminSettings() {
 
               <FormField
                 control={footerLinkForm.control}
-                name="linkUrl"
+                name="url"
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>Link URL *</FormLabel>
