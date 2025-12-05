@@ -15,13 +15,13 @@ import { z } from "zod";
 
 // Session storage table for Replit Auth
 export const sessions = pgTable(
-  "sessions",
+  "resy_sessions",
   {
     sid: varchar("sid").primaryKey(),
     sess: jsonb("sess").notNull(),
     expire: timestamp("expire").notNull(),
   },
-  (table) => [index("IDX_session_expire").on(table.expire)],
+  (table) => [index("IDX_resy_session_expire").on(table.expire)],
 );
 
 // User roles for access control
@@ -29,7 +29,7 @@ export const userRoles = ['admin', 'manager', 'staff', 'viewer'] as const;
 export type UserRole = typeof userRoles[number];
 
 // User storage table for Replit Auth (admin users)
-export const users = pgTable("users", {
+export const users = pgTable("resy_users", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   email: varchar("email").unique(),
   firstName: varchar("first_name"),
@@ -51,7 +51,7 @@ export const updateUserRoleSchema = z.object({
 });
 
 // Site settings table for customizable header and branding
-export const siteSettings = pgTable("site_settings", {
+export const siteSettings = pgTable("resy_site_settings", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   headerTitle: text("header_title").notNull().default("Nashoba Valley Winery"),
   headerSubtitle: text("header_subtitle").notNull().default("Experience the finest wines and dining"),
@@ -90,7 +90,7 @@ export type InsertSiteSettings = z.infer<typeof insertSiteSettingsSchema>;
 export type SiteSettings = typeof siteSettings.$inferSelect;
 
 // Footer links table for customizable footer navigation
-export const footerLinks = pgTable("footer_links", {
+export const footerLinks = pgTable("resy_footer_links", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   name: text("name").notNull(),
   url: text("url").notNull(),
@@ -115,7 +115,7 @@ export type InsertFooterLink = z.infer<typeof insertFooterLinkSchema>;
 export type FooterLink = typeof footerLinks.$inferSelect;
 
 // Locations table (physical locations that can host experiences)
-export const locations = pgTable("locations", {
+export const locations = pgTable("resy_locations", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   name: text("name").notNull(),
   description: text("description"),
@@ -136,7 +136,7 @@ export type InsertLocation = z.infer<typeof insertLocationSchema>;
 export type Location = typeof locations.$inferSelect;
 
 // Tables at each location (for table reservations)
-export const locationTables = pgTable("location_tables", {
+export const locationTables = pgTable("resy_location_tables", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   locationId: varchar("location_id").notNull().references(() => locations.id, { onDelete: 'cascade' }),
   tableLabel: varchar("table_label", { length: 5 }).notNull(), // Alphanumeric, max 5 characters: "1", "2A", "PT10", etc.
@@ -187,7 +187,7 @@ export type UpdateLocationTable = z.infer<typeof updateLocationTableSchema>;
 export type LocationTable = typeof locationTables.$inferSelect;
 
 // Experiences table (Winery Tours, J's Restaurant, etc.)
-export const experiences = pgTable("experiences", {
+export const experiences = pgTable("resy_experiences", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   name: text("name").notNull(),
   description: text("description"), // Legacy field (kept for backward compatibility)
@@ -311,7 +311,7 @@ export type UpdateExperience = z.infer<typeof updateExperienceSchema>;
 export type Experience = typeof experiences.$inferSelect;
 
 // Time slots for ticketed events (e.g., Tours at 1pm and 3pm on Saturdays)
-export const timeSlots = pgTable("time_slots", {
+export const timeSlots = pgTable("resy_time_slots", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   experienceId: varchar("experience_id").notNull().references(() => experiences.id, { onDelete: 'cascade' }),
   dayOfWeek: integer("day_of_week").notNull(), // 0 = Sunday, 6 = Saturday
@@ -329,7 +329,7 @@ export type InsertTimeSlot = z.infer<typeof insertTimeSlotSchema>;
 export type TimeSlot = typeof timeSlots.$inferSelect;
 
 // Reservations/Bookings
-export const reservations = pgTable("reservations", {
+export const reservations = pgTable("resy_reservations", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   experienceId: varchar("experience_id").notNull().references(() => experiences.id, { onDelete: 'cascade' }),
   timeSlotId: varchar("time_slot_id").references(() => timeSlots.id, { onDelete: 'set null' }), // for ticketed events
@@ -365,7 +365,7 @@ export type InsertReservation = z.infer<typeof insertReservationSchema>;
 export type Reservation = typeof reservations.$inferSelect;
 
 // Waitlist entries for when reservations are unavailable
-export const waitlist = pgTable("waitlist", {
+export const waitlist = pgTable("resy_waitlist", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   experienceId: varchar("experience_id").notNull().references(() => experiences.id, { onDelete: 'cascade' }),
   locationId: varchar("location_id").references(() => locations.id, { onDelete: 'set null' }),
@@ -392,7 +392,7 @@ export type InsertWaitlist = z.infer<typeof insertWaitlistSchema>;
 export type Waitlist = typeof waitlist.$inferSelect;
 
 // Private events: block specific meal periods for private events
-export const privateEvents = pgTable("private_events", {
+export const privateEvents = pgTable("resy_private_events", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   locationId: varchar("location_id").notNull().references(() => locations.id, { onDelete: 'cascade' }),
   mealPeriodId: varchar("meal_period_id").notNull().references(() => mealPeriods.id, { onDelete: 'cascade' }),
@@ -415,7 +415,7 @@ export type InsertPrivateEvent = z.infer<typeof insertPrivateEventSchema>;
 export type PrivateEvent = typeof privateEvents.$inferSelect;
 
 // Special dates: close specific experiences for date ranges (vacations, short staffing, etc.)
-export const specialDates = pgTable("special_dates", {
+export const specialDates = pgTable("resy_special_dates", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   experienceId: varchar("experience_id").notNull().references(() => experiences.id, { onDelete: 'cascade' }),
   startDate: varchar("start_date", { length: 10 }).notNull(), // YYYY-MM-DD format
@@ -468,7 +468,7 @@ export type UpdateSpecialDate = z.infer<typeof updateSpecialDateSchema>;
 export type SpecialDate = typeof specialDates.$inferSelect;
 
 // Meal periods (breakfast, lunch, dinner, brunch) for each location
-export const mealPeriods = pgTable("meal_periods", {
+export const mealPeriods = pgTable("resy_meal_periods", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   locationId: varchar("location_id").notNull().references(() => locations.id, { onDelete: 'cascade' }),
   name: text("name").notNull(), // 'breakfast' | 'lunch' | 'dinner' | 'brunch'
@@ -489,7 +489,7 @@ export type InsertMealPeriod = z.infer<typeof insertMealPeriodSchema>;
 export type MealPeriod = typeof mealPeriods.$inferSelect;
 
 // Operating hours: which days each meal period is available
-export const operatingHours = pgTable("operating_hours", {
+export const operatingHours = pgTable("resy_operating_hours", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   mealPeriodId: varchar("meal_period_id").notNull().references(() => mealPeriods.id, { onDelete: 'cascade' }),
   dayOfWeek: integer("day_of_week").notNull(), // 0 = Sunday, 6 = Saturday
@@ -506,7 +506,7 @@ export type InsertOperatingHours = z.infer<typeof insertOperatingHoursSchema>;
 export type OperatingHours = typeof operatingHours.$inferSelect;
 
 // Flow controls: pacing rules to manage reservation flow
-export const flowControls = pgTable("flow_controls", {
+export const flowControls = pgTable("resy_flow_controls", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   locationId: varchar("location_id").notNull().references(() => locations.id, { onDelete: 'cascade' }),
   mealPeriodId: varchar("meal_period_id").references(() => mealPeriods.id, { onDelete: 'set null' }), // Optional: apply to specific meal period
@@ -528,7 +528,7 @@ export type InsertFlowControl = z.infer<typeof insertFlowControlSchema>;
 export type FlowControl = typeof flowControls.$inferSelect;
 
 // Turn time settings: expected dining duration by party size and meal period
-export const turnTimeSettings = pgTable("turn_time_settings", {
+export const turnTimeSettings = pgTable("resy_turn_time_settings", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   locationId: varchar("location_id").notNull().references(() => locations.id, { onDelete: 'cascade' }),
   mealPeriodId: varchar("meal_period_id").references(() => mealPeriods.id, { onDelete: 'set null' }), // Optional: different times for lunch vs dinner
@@ -577,7 +577,7 @@ export type UpdateTurnTimeSettings = z.infer<typeof updateTurnTimeSettingsSchema
 export type TurnTimeSettings = typeof turnTimeSettings.$inferSelect;
 
 // Customers table for customer profiles and loyalty tracking
-export const customers = pgTable("customers", {
+export const customers = pgTable("resy_customers", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   firstName: text("first_name").notNull(),
   lastName: text("last_name").notNull(),
@@ -622,7 +622,7 @@ export type UpdateCustomer = z.infer<typeof updateCustomerSchema>;
 export type Customer = typeof customers.$inferSelect;
 
 // Customer visits table to track visit history by experience
-export const customerVisits = pgTable("customer_visits", {
+export const customerVisits = pgTable("resy_customer_visits", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   customerId: varchar("customer_id").notNull().references(() => customers.id, { onDelete: 'cascade' }),
   reservationId: varchar("reservation_id").references(() => reservations.id, { onDelete: 'set null' }),
@@ -648,7 +648,7 @@ export type InsertCustomerVisit = z.infer<typeof insertCustomerVisitSchema>;
 export type CustomerVisit = typeof customerVisits.$inferSelect;
 
 // Experience discount codes
-export const experienceDiscounts = pgTable("experience_discounts", {
+export const experienceDiscounts = pgTable("resy_experience_discounts", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   experienceId: varchar("experience_id").notNull().references(() => experiences.id, { onDelete: 'cascade' }),
   code: varchar("code", { length: 50 }).notNull(), // Discount code (e.g., "WINE20")
@@ -693,7 +693,7 @@ export type UpdateExperienceDiscount = z.infer<typeof updateExperienceDiscountSc
 export type ExperienceDiscount = typeof experienceDiscounts.$inferSelect;
 
 // Clubs table for membership tiers with experience discounts
-export const clubs = pgTable("clubs", {
+export const clubs = pgTable("resy_clubs", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   name: text("name").notNull(),
   description: text("description"),
@@ -726,7 +726,7 @@ export type UpdateClub = z.infer<typeof updateClubSchema>;
 export type Club = typeof clubs.$inferSelect;
 
 // Club experience discounts - links clubs to experiences with discount rates
-export const clubExperienceDiscounts = pgTable("club_experience_discounts", {
+export const clubExperienceDiscounts = pgTable("resy_club_experience_discounts", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   clubId: varchar("club_id").notNull().references(() => clubs.id, { onDelete: 'cascade' }),
   experienceId: varchar("experience_id").notNull().references(() => experiences.id, { onDelete: 'cascade' }),
