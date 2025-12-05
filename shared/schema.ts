@@ -24,6 +24,10 @@ export const sessions = pgTable(
   (table) => [index("IDX_session_expire").on(table.expire)],
 );
 
+// User roles for access control
+export const userRoles = ['admin', 'manager', 'staff', 'viewer'] as const;
+export type UserRole = typeof userRoles[number];
+
 // User storage table for Replit Auth (admin users)
 export const users = pgTable("users", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -31,6 +35,8 @@ export const users = pgTable("users", {
   firstName: varchar("first_name"),
   lastName: varchar("last_name"),
   profileImageUrl: varchar("profile_image_url"),
+  role: varchar("role").notNull().default('viewer'), // admin, manager, staff, viewer
+  isActive: boolean("is_active").notNull().default(true),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
@@ -38,18 +44,46 @@ export const users = pgTable("users", {
 export type UpsertUser = typeof users.$inferInsert;
 export type User = typeof users.$inferSelect;
 
+// Schema for updating user roles
+export const updateUserRoleSchema = z.object({
+  role: z.enum(userRoles),
+  isActive: z.boolean().optional(),
+});
+
 // Site settings table for customizable header and branding
 export const siteSettings = pgTable("site_settings", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   headerTitle: text("header_title").notNull().default("Nashoba Valley Winery"),
   headerSubtitle: text("header_subtitle").notNull().default("Experience the finest wines and dining"),
   headerImageUrl: text("header_image_url"),
+  // Company information
+  companyName: text("company_name").default("Nashoba Valley Winery"),
+  companyAddress: text("company_address"),
+  companyCity: text("company_city"),
+  companyState: text("company_state"),
+  companyZipCode: text("company_zip_code"),
+  companyPhone: text("company_phone"),
+  companyEmail: text("company_email"),
+  companyWebsite: text("company_website"),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
 
 export const insertSiteSettingsSchema = createInsertSchema(siteSettings).omit({
   id: true,
   updatedAt: true,
+}).extend({
+  companyPhone: z.string().optional().refine(
+    (val) => !val || /^[\d\s\-().+]*$/.test(val),
+    { message: "Please enter a valid phone number" }
+  ),
+  companyEmail: z.string().optional().refine(
+    (val) => !val || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val),
+    { message: "Please enter a valid email address" }
+  ),
+  companyWebsite: z.string().optional().refine(
+    (val) => !val || /^https?:\/\/.+/.test(val),
+    { message: "Please enter a valid URL starting with http:// or https://" }
+  ),
 });
 
 export type InsertSiteSettings = z.infer<typeof insertSiteSettingsSchema>;

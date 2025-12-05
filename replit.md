@@ -67,6 +67,24 @@ Preferred communication style: Simple, everyday language.
 - API endpoints: GET/POST/PUT/DELETE `/api/customers`, GET/POST `/api/customers/:id/visits`, POST `/api/customers/:id/adjust-points`
 - All dates display in M/d/yyyy US format throughout customer management pages
 
+**Company Information & User Management (December 2025)**:
+- Expanded site settings to include comprehensive company information:
+  - Company name, address (street, city, state, zip), phone, email, website
+  - New "Company Info" tab in Settings page alongside existing "Branding" tab
+- Added role-based access control with four user roles:
+  - Admin: Full access including user management and all settings
+  - Manager: Can manage reservations, customers, experiences, and view all data
+  - Staff: Can view and manage reservations and customer information
+  - Viewer: Read-only access to dashboard and basic reports
+- New `role` and `isActive` fields on users table
+- Admin Users page (`/admin/users`) for managing team access:
+  - View all users who have logged in
+  - Change user roles (admin-only feature)
+  - Enable/disable user accounts
+  - Role permissions overview
+- API endpoints: GET `/api/users`, GET `/api/users/me`, PUT `/api/users/:id/role`, GET `/api/users/roles`
+- Admins cannot demote themselves to prevent lockout
+
 ## System Architecture
 
 ### Frontend Architecture

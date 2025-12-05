@@ -23,6 +23,8 @@ import {
   insertCustomerSchema,
   updateCustomerSchema,
   insertCustomerVisitSchema,
+  updateUserRoleSchema,
+  userRoles,
   timeSlots,
   reservations,
   locationTables
@@ -1484,6 +1486,85 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error: any) {
       res.status(400).json({ message: "Failed to create visit: " + error.message });
     }
+  });
+
+  // ==================== USER MANAGEMENT ROUTES ====================
+
+  // Get all users (admin only)
+  app.get("/api/users", isAuthenticated, async (req, res) => {
+    try {
+      // Check if current user is admin
+      const currentUser = req.user as { id: string; role?: string } | undefined;
+      if (!currentUser) {
+        return res.status(401).json({ message: "Unauthorized" });
+      }
+      
+      const user = await storage.getUser(currentUser.id);
+      if (!user || (user.role !== 'admin' && user.role !== 'manager')) {
+        return res.status(403).json({ message: "Access denied. Admin or Manager role required." });
+      }
+      
+      const users = await storage.getAllUsers();
+      res.json(users);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch users: " + error.message });
+    }
+  });
+
+  // Get current user info
+  app.get("/api/users/me", isAuthenticated, async (req, res) => {
+    try {
+      const currentUser = req.user as { id: string } | undefined;
+      if (!currentUser) {
+        return res.status(401).json({ message: "Unauthorized" });
+      }
+      
+      const user = await storage.getUser(currentUser.id);
+      if (!user) {
+        return res.status(404).json({ message: "User not found" });
+      }
+      
+      res.json(user);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch user: " + error.message });
+    }
+  });
+
+  // Update user role (admin only)
+  app.put("/api/users/:id/role", isAuthenticated, async (req, res) => {
+    try {
+      // Check if current user is admin
+      const currentUser = req.user as { id: string; role?: string } | undefined;
+      if (!currentUser) {
+        return res.status(401).json({ message: "Unauthorized" });
+      }
+      
+      const adminUser = await storage.getUser(currentUser.id);
+      if (!adminUser || adminUser.role !== 'admin') {
+        return res.status(403).json({ message: "Access denied. Admin role required." });
+      }
+      
+      // Prevent admin from demoting themselves
+      if (req.params.id === currentUser.id && req.body.role !== 'admin') {
+        return res.status(400).json({ message: "Cannot change your own admin role" });
+      }
+      
+      const validated = updateUserRoleSchema.parse(req.body);
+      const user = await storage.updateUserRole(req.params.id, validated.role, validated.isActive);
+      
+      if (!user) {
+        return res.status(404).json({ message: "User not found" });
+      }
+      
+      res.json(user);
+    } catch (error: any) {
+      res.status(400).json({ message: "Failed to update user role: " + error.message });
+    }
+  });
+
+  // Get available roles
+  app.get("/api/users/roles", isAuthenticated, async (req, res) => {
+    res.json(userRoles);
   });
 
   const httpServer = createServer(app);

@@ -66,7 +66,9 @@ export class TableUnavailableError extends Error {
 export interface IStorage {
   // User operations (required for Replit Auth)
   getUser(id: string): Promise<User | undefined>;
+  getAllUsers(): Promise<User[]>;
   upsertUser(user: UpsertUser): Promise<User>;
+  updateUserRole(id: string, role: string, isActive?: boolean): Promise<User | undefined>;
   
   // Site settings operations
   getSiteSettings(): Promise<SiteSettings>;
@@ -206,6 +208,26 @@ export class DatabaseStorage implements IStorage {
           updatedAt: new Date(),
         },
       })
+      .returning();
+    return user;
+  }
+
+  async getAllUsers(): Promise<User[]> {
+    return await db.select().from(users).orderBy(users.createdAt);
+  }
+
+  async updateUserRole(id: string, role: string, isActive?: boolean): Promise<User | undefined> {
+    const updateData: Partial<UpsertUser & { isActive: boolean }> = { 
+      role,
+      updatedAt: new Date(),
+    };
+    if (isActive !== undefined) {
+      updateData.isActive = isActive;
+    }
+    const [user] = await db
+      .update(users)
+      .set(updateData)
+      .where(eq(users.id, id))
       .returning();
     return user;
   }

@@ -23,6 +23,7 @@ import AdminSettings from "@/pages/admin-settings";
 import AdminDocumentation from "@/pages/admin-documentation";
 import AdminCustomers from "@/pages/admin-customers";
 import AdminCustomerDetail from "@/pages/admin-customer-detail";
+import AdminUsers from "@/pages/admin-users";
 import NotFound from "@/pages/not-found";
 
 function AdminLayout({ children }: { children: React.ReactNode }) {
@@ -99,6 +100,9 @@ function AppContent() {
         </Route>
         <Route path="/admin/customers/:id">
           <AdminLayout><AdminCustomerDetail /></AdminLayout>
+        </Route>
+        <Route path="/admin/users">
+          <AdminLayout><AdminUsers /></AdminLayout>
         </Route>
         
         {/* 404 */}
