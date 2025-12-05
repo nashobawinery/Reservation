@@ -15,6 +15,7 @@ import {
   specialDates,
   customers,
   customerVisits,
+  experienceDiscounts,
   type User,
   type UpsertUser,
   type Experience,
@@ -50,6 +51,9 @@ import {
   type UpdateCustomer,
   type CustomerVisit,
   type InsertCustomerVisit,
+  type ExperienceDiscount,
+  type InsertExperienceDiscount,
+  type UpdateExperienceDiscount,
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, and, desc, sql, count, inArray, notInArray } from "drizzle-orm";
@@ -198,6 +202,17 @@ export interface IStorage {
   createFooterLink(link: InsertFooterLink): Promise<FooterLink>;
   updateFooterLink(id: string, link: Partial<InsertFooterLink>): Promise<FooterLink | undefined>;
   deleteFooterLink(id: string): Promise<void>;
+  
+  // Experience discount operations
+  getDiscountsByExperience(experienceId: string): Promise<ExperienceDiscount[]>;
+  getAllDiscounts(): Promise<ExperienceDiscount[]>;
+  getDiscount(id: string): Promise<ExperienceDiscount | undefined>;
+  getDiscountByCode(experienceId: string, code: string): Promise<ExperienceDiscount | undefined>;
+  validateDiscountCode(experienceId: string, code: string): Promise<{ valid: boolean; discount?: ExperienceDiscount; message?: string }>;
+  createDiscount(discount: InsertExperienceDiscount): Promise<ExperienceDiscount>;
+  updateDiscount(id: string, discount: UpdateExperienceDiscount): Promise<ExperienceDiscount | undefined>;
+  deleteDiscount(id: string): Promise<void>;
+  incrementDiscountUsage(id: string): Promise<ExperienceDiscount | undefined>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -1584,6 +1599,89 @@ export class DatabaseStorage implements IStorage {
 
   async deleteFooterLink(id: string): Promise<void> {
     await db.delete(footerLinks).where(eq(footerLinks.id, id));
+  }
+
+  // Experience discount operations
+  async getDiscountsByExperience(experienceId: string): Promise<ExperienceDiscount[]> {
+    return await db.select().from(experienceDiscounts)
+      .where(eq(experienceDiscounts.experienceId, experienceId))
+      .orderBy(experienceDiscounts.code);
+  }
+
+  async getAllDiscounts(): Promise<ExperienceDiscount[]> {
+    return await db.select().from(experienceDiscounts)
+      .orderBy(experienceDiscounts.experienceId, experienceDiscounts.code);
+  }
+
+  async getDiscount(id: string): Promise<ExperienceDiscount | undefined> {
+    const [discount] = await db.select().from(experienceDiscounts)
+      .where(eq(experienceDiscounts.id, id));
+    return discount;
+  }
+
+  async getDiscountByCode(experienceId: string, code: string): Promise<ExperienceDiscount | undefined> {
+    const [discount] = await db.select().from(experienceDiscounts)
+      .where(and(
+        eq(experienceDiscounts.experienceId, experienceId),
+        eq(experienceDiscounts.code, code.toUpperCase())
+      ));
+    return discount;
+  }
+
+  async validateDiscountCode(experienceId: string, code: string): Promise<{ valid: boolean; discount?: ExperienceDiscount; message?: string }> {
+    const discount = await this.getDiscountByCode(experienceId, code);
+    
+    if (!discount) {
+      return { valid: false, message: "Invalid discount code" };
+    }
+    
+    if (!discount.isActive) {
+      return { valid: false, message: "This discount code is no longer active" };
+    }
+    
+    // Check max uses
+    if (discount.maxUses !== null && discount.usedCount >= discount.maxUses) {
+      return { valid: false, message: "This discount code has reached its maximum uses" };
+    }
+    
+    // Check date validity
+    const today = new Date().toISOString().split('T')[0];
+    if (discount.validFrom && today < discount.validFrom) {
+      return { valid: false, message: "This discount code is not yet valid" };
+    }
+    if (discount.validUntil && today > discount.validUntil) {
+      return { valid: false, message: "This discount code has expired" };
+    }
+    
+    return { valid: true, discount };
+  }
+
+  async createDiscount(discount: InsertExperienceDiscount): Promise<ExperienceDiscount> {
+    const [newDiscount] = await db.insert(experienceDiscounts).values(discount).returning();
+    return newDiscount;
+  }
+
+  async updateDiscount(id: string, discount: UpdateExperienceDiscount): Promise<ExperienceDiscount | undefined> {
+    const [updated] = await db.update(experienceDiscounts)
+      .set({ ...discount, updatedAt: new Date() })
+      .where(eq(experienceDiscounts.id, id))
+      .returning();
+    return updated;
+  }
+
+  async deleteDiscount(id: string): Promise<void> {
+    await db.delete(experienceDiscounts).where(eq(experienceDiscounts.id, id));
+  }
+
+  async incrementDiscountUsage(id: string): Promise<ExperienceDiscount | undefined> {
+    const [updated] = await db.update(experienceDiscounts)
+      .set({ 
+        usedCount: sql`${experienceDiscounts.usedCount} + 1`,
+        updatedAt: new Date() 
+      })
+      .where(eq(experienceDiscounts.id, id))
+      .returning();
+    return updated;
   }
 }
 
