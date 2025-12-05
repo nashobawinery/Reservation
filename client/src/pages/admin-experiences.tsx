@@ -295,6 +295,7 @@ function ExperienceForm({ experience, onSuccess }: { experience: Experience | nu
       displayOrder: experience.displayOrder,
       isActive: experience.isActive,
       showPrice: experience.showPrice ?? true,
+      pointsEarned: experience.pointsEarned ?? 0,
     } : {
       name: "",
       shortDescription: "",
@@ -309,6 +310,7 @@ function ExperienceForm({ experience, onSuccess }: { experience: Experience | nu
       displayOrder: 0,
       isActive: true,
       showPrice: true,
+      pointsEarned: 0,
     },
   });
 
@@ -856,6 +858,30 @@ function ExperienceForm({ experience, onSuccess }: { experience: Experience | nu
                   </FormControl>
                   <FormDescription>
                     Enter 0 for free experiences. If Show Price is off, payment collected at door.
+                  </FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            <FormField
+              control={form.control}
+              name="pointsEarned"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Loyalty Points Earned</FormLabel>
+                  <FormControl>
+                    <Input
+                      type="number"
+                      placeholder="0"
+                      {...field}
+                      value={field.value ?? 0}
+                      onChange={(e) => field.onChange(e.target.value ? parseInt(e.target.value) : 0)}
+                      data-testid="input-points-earned"
+                    />
+                  </FormControl>
+                  <FormDescription>
+                    Points customers earn when booking this experience
                   </FormDescription>
                   <FormMessage />
                 </FormItem>
