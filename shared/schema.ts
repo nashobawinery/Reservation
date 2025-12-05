@@ -89,6 +89,31 @@ export const insertSiteSettingsSchema = createInsertSchema(siteSettings).omit({
 export type InsertSiteSettings = z.infer<typeof insertSiteSettingsSchema>;
 export type SiteSettings = typeof siteSettings.$inferSelect;
 
+// Footer links table for customizable footer navigation
+export const footerLinks = pgTable("footer_links", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  url: text("url").notNull(),
+  iconUrl: text("icon_url"),
+  displayOrder: integer("display_order").notNull().default(0),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+export const insertFooterLinkSchema = createInsertSchema(footerLinks).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+}).extend({
+  name: z.string().min(1, "Name is required"),
+  url: z.string().min(1, "URL is required"),
+  displayOrder: z.number().int().min(0).default(0),
+});
+
+export type InsertFooterLink = z.infer<typeof insertFooterLinkSchema>;
+export type FooterLink = typeof footerLinks.$inferSelect;
+
 // Locations table (physical locations that can host experiences)
 export const locations = pgTable("locations", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),

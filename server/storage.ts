@@ -6,6 +6,7 @@ import {
   locations,
   locationTables,
   siteSettings,
+  footerLinks,
   mealPeriods,
   operatingHours,
   flowControls,
@@ -29,6 +30,8 @@ import {
   type InsertLocationTable,
   type SiteSettings,
   type InsertSiteSettings,
+  type FooterLink,
+  type InsertFooterLink,
   type MealPeriod,
   type InsertMealPeriod,
   type OperatingHours,
@@ -188,6 +191,13 @@ export interface IStorage {
   getCustomerVisitsByExperience(customerId: string, experienceId: string): Promise<CustomerVisit[]>;
   createCustomerVisit(visit: InsertCustomerVisit): Promise<CustomerVisit>;
   updateCustomerVisit(id: string, updates: Partial<InsertCustomerVisit>): Promise<CustomerVisit | undefined>;
+  
+  // Footer link operations
+  getFooterLinks(): Promise<FooterLink[]>;
+  getFooterLink(id: string): Promise<FooterLink | undefined>;
+  createFooterLink(link: InsertFooterLink): Promise<FooterLink>;
+  updateFooterLink(id: string, link: Partial<InsertFooterLink>): Promise<FooterLink | undefined>;
+  deleteFooterLink(id: string): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -1545,6 +1555,35 @@ export class DatabaseStorage implements IStorage {
       .where(eq(customerVisits.id, id))
       .returning();
     return updated;
+  }
+
+  // Footer link operations
+  async getFooterLinks(): Promise<FooterLink[]> {
+    return await db.select().from(footerLinks)
+      .where(eq(footerLinks.isActive, true))
+      .orderBy(footerLinks.displayOrder, footerLinks.name);
+  }
+
+  async getFooterLink(id: string): Promise<FooterLink | undefined> {
+    const [link] = await db.select().from(footerLinks).where(eq(footerLinks.id, id));
+    return link;
+  }
+
+  async createFooterLink(link: InsertFooterLink): Promise<FooterLink> {
+    const [newLink] = await db.insert(footerLinks).values(link).returning();
+    return newLink;
+  }
+
+  async updateFooterLink(id: string, link: Partial<InsertFooterLink>): Promise<FooterLink | undefined> {
+    const [updated] = await db.update(footerLinks)
+      .set({ ...link, updatedAt: new Date() })
+      .where(eq(footerLinks.id, id))
+      .returning();
+    return updated;
+  }
+
+  async deleteFooterLink(id: string): Promise<void> {
+    await db.delete(footerLinks).where(eq(footerLinks.id, id));
   }
 }
 
