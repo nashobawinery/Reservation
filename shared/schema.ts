@@ -588,7 +588,8 @@ export const customers = pgTable("customers", {
   state: text("state"),
   zipCode: text("zip_code"),
   loyaltyPoints: integer("loyalty_points").notNull().default(0),
-  clubStatus: text("club_status").notNull().default('none'), // 'none' | 'member' | 'vip'
+  clubStatus: text("club_status").notNull().default('none'), // Legacy field, use clubId instead
+  clubId: varchar("club_id"), // References clubs table - null means no club membership
   notes: text("notes"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
@@ -601,6 +602,7 @@ export const insertCustomerSchema = createInsertSchema(customers).omit({
 }).extend({
   email: z.string().email("Invalid email address"),
   clubStatus: z.enum(['none', 'member', 'vip']).default('none'),
+  clubId: z.string().optional().nullable(),
   loyaltyPoints: z.number().int().min(0).default(0),
 });
 
@@ -611,6 +613,7 @@ export const updateCustomerSchema = createInsertSchema(customers).omit({
 }).partial().extend({
   email: z.string().email("Invalid email address").optional(),
   clubStatus: z.enum(['none', 'member', 'vip']).optional(),
+  clubId: z.string().optional().nullable(),
   loyaltyPoints: z.number().int().min(0).optional(),
 });
 
@@ -688,3 +691,70 @@ export const updateExperienceDiscountSchema = createInsertSchema(experienceDisco
 export type InsertExperienceDiscount = z.infer<typeof insertExperienceDiscountSchema>;
 export type UpdateExperienceDiscount = z.infer<typeof updateExperienceDiscountSchema>;
 export type ExperienceDiscount = typeof experienceDiscounts.$inferSelect;
+
+// Clubs table for membership tiers with experience discounts
+export const clubs = pgTable("clubs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  description: text("description"),
+  displayOrder: integer("display_order").notNull().default(0),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+export const insertClubSchema = createInsertSchema(clubs).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+}).extend({
+  name: z.string().min(1, "Club name is required"),
+  displayOrder: z.number().int().min(0).default(0),
+});
+
+export const updateClubSchema = createInsertSchema(clubs).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+}).partial().extend({
+  name: z.string().min(1, "Club name is required").optional(),
+  displayOrder: z.number().int().min(0).optional(),
+});
+
+export type InsertClub = z.infer<typeof insertClubSchema>;
+export type UpdateClub = z.infer<typeof updateClubSchema>;
+export type Club = typeof clubs.$inferSelect;
+
+// Club experience discounts - links clubs to experiences with discount rates
+export const clubExperienceDiscounts = pgTable("club_experience_discounts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  clubId: varchar("club_id").notNull().references(() => clubs.id, { onDelete: 'cascade' }),
+  experienceId: varchar("experience_id").notNull().references(() => experiences.id, { onDelete: 'cascade' }),
+  discountType: text("discount_type").notNull(), // 'percentage' | 'fixed'
+  discountValue: decimal("discount_value", { precision: 10, scale: 2 }).notNull(),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+export const insertClubExperienceDiscountSchema = createInsertSchema(clubExperienceDiscounts).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+}).extend({
+  discountType: z.enum(['percentage', 'fixed']),
+  discountValue: z.string().refine(val => !isNaN(parseFloat(val)) && parseFloat(val) > 0, "Discount value must be a positive number"),
+});
+
+export const updateClubExperienceDiscountSchema = createInsertSchema(clubExperienceDiscounts).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+}).partial().extend({
+  discountType: z.enum(['percentage', 'fixed']).optional(),
+  discountValue: z.string().refine(val => val === undefined || (!isNaN(parseFloat(val)) && parseFloat(val) > 0), "Discount value must be a positive number").optional(),
+});
+
+export type InsertClubExperienceDiscount = z.infer<typeof insertClubExperienceDiscountSchema>;
+export type UpdateClubExperienceDiscount = z.infer<typeof updateClubExperienceDiscountSchema>;
+export type ClubExperienceDiscount = typeof clubExperienceDiscounts.$inferSelect;
