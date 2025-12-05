@@ -20,6 +20,9 @@ import {
   insertPrivateEventSchema,
   insertSpecialDateSchema,
   updateSpecialDateSchema,
+  insertCustomerSchema,
+  updateCustomerSchema,
+  insertCustomerVisitSchema,
   timeSlots,
   reservations,
   locationTables
@@ -1090,6 +1093,53 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
       
+      // Automatically create or link customer and record visit (async, don't block response)
+      (async () => {
+        try {
+          // Find or create customer by email
+          let customer = await storage.getCustomerByEmail(reservation.customerEmail);
+          
+          if (!customer) {
+            // Parse name into first and last
+            const nameParts = reservation.customerName.trim().split(/\s+/);
+            const firstName = nameParts[0] || reservation.customerName;
+            const lastName = nameParts.slice(1).join(' ') || '';
+            
+            customer = await storage.createCustomer({
+              firstName,
+              lastName,
+              email: reservation.customerEmail,
+              phone: reservation.customerPhone || null,
+              clubStatus: 'none',
+              loyaltyPoints: 0,
+            });
+          }
+          
+          // Link reservation to customer
+          if (customer && !reservation.customerId) {
+            await storage.updateReservation(reservation.id, { customerId: customer.id });
+          }
+          
+          // Create visit record
+          if (customer) {
+            await storage.createCustomerVisit({
+              customerId: customer.id,
+              reservationId: reservation.id,
+              experienceId: reservation.experienceId,
+              visitDate: reservation.reservationDate instanceof Date 
+                ? reservation.reservationDate.toISOString().split('T')[0]
+                : String(reservation.reservationDate).split('T')[0],
+              visitTime: reservation.reservationTime || null,
+              partySize: reservation.partySize || reservation.ticketQuantity || null,
+              status: reservation.status === 'confirmed' ? 'completed' : 'confirmed',
+            });
+          }
+        } catch (customerError) {
+          console.error("Failed to create/link customer:", customerError);
+          // Don't fail the reservation if customer linking fails
+        }
+      })();
+      
       // Send confirmation email asynchronously (don't block the response)
       (async () => {
         try {
@@ -1291,6 +1341,148 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json(updated);
     } catch (error: any) {
       res.status(500).json({ message: "Error confirming payment: " + error.message });
+    }
+  });
+
+  // ==================== CUSTOMER ROUTES ====================
+
+  // Get all customers (admin only)
+  app.get("/api/customers", isAuthenticated, async (req, res) => {
+    try {
+      const customers = await storage.getCustomers();
+      res.json(customers);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch customers: " + error.message });
+    }
+  });
+
+  // Search customers (admin only)
+  app.get("/api/customers/search", isAuthenticated, async (req, res) => {
+    try {
+      const { q } = req.query;
+      if (!q || typeof q !== 'string') {
+        return res.status(400).json({ message: "Search query is required" });
+      }
+      const customers = await storage.searchCustomers(q);
+      res.json(customers);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to search customers: " + error.message });
+    }
+  });
+
+  // Get customer by ID (admin only)
+  app.get("/api/customers/:id", isAuthenticated, async (req, res) => {
+    try {
+      const customer = await storage.getCustomer(req.params.id);
+      if (!customer) {
+        return res.status(404).json({ message: "Customer not found" });
+      }
+      res.json(customer);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch customer: " + error.message });
+    }
+  });
+
+  // Create customer (admin only)
+  app.post("/api/customers", isAuthenticated, async (req, res) => {
+    try {
+      const validated = insertCustomerSchema.parse(req.body);
+      
+      // Check if customer with email already exists
+      const existing = await storage.getCustomerByEmail(validated.email);
+      if (existing) {
+        return res.status(400).json({ message: "A customer with this email already exists" });
+      }
+      
+      const customer = await storage.createCustomer(validated);
+      res.status(201).json(customer);
+    } catch (error: any) {
+      res.status(400).json({ message: "Failed to create customer: " + error.message });
+    }
+  });
+
+  // Update customer (admin only)
+  app.put("/api/customers/:id", isAuthenticated, async (req, res) => {
+    try {
+      const validated = updateCustomerSchema.parse(req.body);
+      
+      // If updating email, check for duplicates
+      if (validated.email) {
+        const existing = await storage.getCustomerByEmail(validated.email);
+        if (existing && existing.id !== req.params.id) {
+          return res.status(400).json({ message: "A customer with this email already exists" });
+        }
+      }
+      
+      const customer = await storage.updateCustomer(req.params.id, validated);
+      if (!customer) {
+        return res.status(404).json({ message: "Customer not found" });
+      }
+      res.json(customer);
+    } catch (error: any) {
+      res.status(400).json({ message: "Failed to update customer: " + error.message });
+    }
+  });
+
+  // Delete customer (admin only)
+  app.delete("/api/customers/:id", isAuthenticated, async (req, res) => {
+    try {
+      await storage.deleteCustomer(req.params.id);
+      res.status(204).send();
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to delete customer: " + error.message });
+    }
+  });
+
+  // Adjust customer loyalty points (admin only)
+  app.post("/api/customers/:id/adjust-points", isAuthenticated, async (req, res) => {
+    try {
+      const { adjustment } = req.body;
+      if (typeof adjustment !== 'number') {
+        return res.status(400).json({ message: "Adjustment must be a number" });
+      }
+      
+      const customer = await storage.adjustCustomerPoints(req.params.id, adjustment);
+      if (!customer) {
+        return res.status(404).json({ message: "Customer not found" });
+      }
+      res.json(customer);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to adjust points: " + error.message });
+    }
+  });
+
+  // Get customer visits (admin only)
+  app.get("/api/customers/:id/visits", isAuthenticated, async (req, res) => {
+    try {
+      const visits = await storage.getCustomerVisits(req.params.id);
+      res.json(visits);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch customer visits: " + error.message });
+    }
+  });
+
+  // Get customer visits by experience (admin only)
+  app.get("/api/customers/:id/visits/:experienceId", isAuthenticated, async (req, res) => {
+    try {
+      const visits = await storage.getCustomerVisitsByExperience(req.params.id, req.params.experienceId);
+      res.json(visits);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch customer visits: " + error.message });
+    }
+  });
+
+  // Create customer visit manually (admin only)
+  app.post("/api/customers/:id/visits", isAuthenticated, async (req, res) => {
+    try {
+      const validated = insertCustomerVisitSchema.parse({
+        ...req.body,
+        customerId: req.params.id,
+      });
+      const visit = await storage.createCustomerVisit(validated);
+      res.status(201).json(visit);
+    } catch (error: any) {
+      res.status(400).json({ message: "Failed to create visit: " + error.message });
     }
   });
 

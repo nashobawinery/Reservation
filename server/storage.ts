@@ -12,6 +12,8 @@ import {
   turnTimeSettings,
   privateEvents,
   specialDates,
+  customers,
+  customerVisits,
   type User,
   type UpsertUser,
   type Experience,
@@ -40,6 +42,11 @@ import {
   type SpecialDate,
   type InsertSpecialDate,
   type UpdateSpecialDate,
+  type Customer,
+  type InsertCustomer,
+  type UpdateCustomer,
+  type CustomerVisit,
+  type InsertCustomerVisit,
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, and, desc, sql, count, inArray, notInArray } from "drizzle-orm";
@@ -163,6 +170,22 @@ export interface IStorage {
     };
   }>;
   getMaximumAvailablePartySize(locationId: string, dateStr: string): Promise<{ maxPartySize: number; reason?: string }>;
+  
+  // Customer operations
+  getCustomers(): Promise<Customer[]>;
+  getCustomer(id: string): Promise<Customer | undefined>;
+  getCustomerByEmail(email: string): Promise<Customer | undefined>;
+  searchCustomers(query: string): Promise<Customer[]>;
+  createCustomer(customer: InsertCustomer): Promise<Customer>;
+  updateCustomer(id: string, customer: UpdateCustomer): Promise<Customer | undefined>;
+  deleteCustomer(id: string): Promise<void>;
+  adjustCustomerPoints(id: string, adjustment: number): Promise<Customer | undefined>;
+  
+  // Customer visit operations
+  getCustomerVisits(customerId: string): Promise<CustomerVisit[]>;
+  getCustomerVisitsByExperience(customerId: string, experienceId: string): Promise<CustomerVisit[]>;
+  createCustomerVisit(visit: InsertCustomerVisit): Promise<CustomerVisit>;
+  updateCustomerVisit(id: string, updates: Partial<InsertCustomerVisit>): Promise<CustomerVisit | undefined>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -1413,6 +1436,93 @@ export class DatabaseStorage implements IStorage {
     }
 
     return true;
+  }
+
+  // Customer operations
+  async getCustomers(): Promise<Customer[]> {
+    return await db.select().from(customers).orderBy(desc(customers.createdAt));
+  }
+
+  async getCustomer(id: string): Promise<Customer | undefined> {
+    const [customer] = await db.select().from(customers).where(eq(customers.id, id));
+    return customer;
+  }
+
+  async getCustomerByEmail(email: string): Promise<Customer | undefined> {
+    const [customer] = await db.select().from(customers).where(eq(customers.email, email.toLowerCase()));
+    return customer;
+  }
+
+  async searchCustomers(query: string): Promise<Customer[]> {
+    const searchTerm = `%${query.toLowerCase()}%`;
+    return await db.select().from(customers).where(
+      sql`LOWER(${customers.firstName}) LIKE ${searchTerm} OR 
+          LOWER(${customers.lastName}) LIKE ${searchTerm} OR 
+          LOWER(${customers.email}) LIKE ${searchTerm} OR 
+          ${customers.phone} LIKE ${searchTerm}`
+    ).orderBy(desc(customers.createdAt));
+  }
+
+  async createCustomer(customer: InsertCustomer): Promise<Customer> {
+    const [newCustomer] = await db.insert(customers).values({
+      ...customer,
+      email: customer.email.toLowerCase(),
+    }).returning();
+    return newCustomer;
+  }
+
+  async updateCustomer(id: string, updates: UpdateCustomer): Promise<Customer | undefined> {
+    const updateData = updates.email ? { ...updates, email: updates.email.toLowerCase() } : updates;
+    const [updated] = await db.update(customers)
+      .set({ ...updateData, updatedAt: new Date() })
+      .where(eq(customers.id, id))
+      .returning();
+    return updated;
+  }
+
+  async deleteCustomer(id: string): Promise<void> {
+    await db.delete(customers).where(eq(customers.id, id));
+  }
+
+  async adjustCustomerPoints(id: string, adjustment: number): Promise<Customer | undefined> {
+    const customer = await this.getCustomer(id);
+    if (!customer) return undefined;
+    
+    const newPoints = Math.max(0, customer.loyaltyPoints + adjustment);
+    const [updated] = await db.update(customers)
+      .set({ loyaltyPoints: newPoints, updatedAt: new Date() })
+      .where(eq(customers.id, id))
+      .returning();
+    return updated;
+  }
+
+  // Customer visit operations
+  async getCustomerVisits(customerId: string): Promise<CustomerVisit[]> {
+    return await db.select().from(customerVisits)
+      .where(eq(customerVisits.customerId, customerId))
+      .orderBy(desc(customerVisits.visitDate));
+  }
+
+  async getCustomerVisitsByExperience(customerId: string, experienceId: string): Promise<CustomerVisit[]> {
+    return await db.select().from(customerVisits)
+      .where(and(
+        eq(customerVisits.customerId, customerId),
+        eq(customerVisits.experienceId, experienceId)
+      ))
+      .orderBy(desc(customerVisits.visitDate));
+  }
+
+  async createCustomerVisit(visit: InsertCustomerVisit): Promise<CustomerVisit> {
+    const [newVisit] = await db.insert(customerVisits).values(visit).returning();
+    return newVisit;
+  }
+
+  async updateCustomerVisit(id: string, updates: Partial<InsertCustomerVisit>): Promise<CustomerVisit | undefined> {
+    const [updated] = await db.update(customerVisits)
+      .set(updates)
+      .where(eq(customerVisits.id, id))
+      .returning();
+    return updated;
   }
 }
 

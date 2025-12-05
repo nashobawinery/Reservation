@@ -53,6 +53,20 @@ Preferred communication style: Simple, everyday language.
 - Admin pages intentionally kept in 24-hour format for operational precision
 - Improves user experience and readability for non-technical customers
 
+**Customer Management System (December 2025)**:
+- Added comprehensive customer profiles with contact information, address, loyalty points, and club membership status
+- New `customers` table stores: firstName, lastName, email (unique), phone, address, city, state, zipCode, loyaltyPoints, clubStatus (none/member/vip), notes
+- New `customer_visits` table tracks visit history: customerId, reservationId, experienceId, visitDate, visitTime, partySize, totalSpent, pointsEarned, status
+- Added `customerId` foreign key to `reservations` table to link bookings to customer profiles
+- Automatic customer creation: when a reservation is made, system automatically finds or creates customer by email and records visit
+- Admin UI includes:
+  - Customer list page (`/admin/customers`) with search, club status filter, and CRUD operations
+  - Customer detail page (`/admin/customers/:id`) with three tabs: Profile, Loyalty & Club, Visit Log
+  - Loyalty points adjustment dialog for manual point modifications
+  - Visit summary by experience showing count, total spent, and last visit date
+- API endpoints: GET/POST/PUT/DELETE `/api/customers`, GET/POST `/api/customers/:id/visits`, POST `/api/customers/:id/adjust-points`
+- All dates display in M/d/yyyy US format throughout customer management pages
+
 ## System Architecture
 
 ### Frontend Architecture
@@ -81,11 +95,13 @@ Preferred communication style: Simple, everyday language.
 **Data Model Core Entities**:
 - `users`: Admin users.
 - `experiences`: Bookable offerings with descriptions, images, pricing controls (`showPrice`), and advance booking restrictions (`advanceBookingDays`). Supports both internal and external experiences (`isExternal` with `externalUrl`).
-- `reservations`: Customer bookings with status tracking.
+- `reservations`: Customer bookings with status tracking, linked to customers via `customerId`.
 - `timeSlots`: Available slots for ticketed experiences.
 - `locations`: Physical locations.
 - `locationTables`: Table inventory with flexible capacity (`minCapacity`/`maxCapacity`), alphanumeric identifiers (`tableLabel`), `combinableWith` for larger parties, and `isPaused` for temporary suspension.
 - `siteSettings`: Singleton for dynamic header content (title, subtitle, background image URL).
+- `customers`: Customer profiles with contact info (firstName, lastName, email, phone, address), loyalty points, and club status (none/member/vip).
+- `customer_visits`: Visit history linked to customers, reservations, and experiences; tracks visit date/time, party size, amount spent, and status.
 
 **Flow Control System**:
 - `mealPeriods`: Defines named time periods per location.

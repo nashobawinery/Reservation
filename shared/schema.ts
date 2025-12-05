@@ -274,6 +274,7 @@ export const reservations = pgTable("reservations", {
   timeSlotId: varchar("time_slot_id").references(() => timeSlots.id, { onDelete: 'set null' }), // for ticketed events
   locationId: varchar("location_id").references(() => locations.id, { onDelete: 'set null' }), // for table reservations
   tableId: varchar("table_id").references(() => locationTables.id, { onDelete: 'set null' }), // specific table booked
+  customerId: varchar("customer_id"), // Optional link to customer profile
   customerName: text("customer_name").notNull(),
   customerEmail: text("customer_email").notNull(),
   customerPhone: text("customer_phone"),
@@ -512,3 +513,71 @@ export const updateTurnTimeSettingsSchema = baseTurnTimeSettingsSchema.partial()
 export type InsertTurnTimeSettings = z.infer<typeof insertTurnTimeSettingsSchema>;
 export type UpdateTurnTimeSettings = z.infer<typeof updateTurnTimeSettingsSchema>;
 export type TurnTimeSettings = typeof turnTimeSettings.$inferSelect;
+
+// Customers table for customer profiles and loyalty tracking
+export const customers = pgTable("customers", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  firstName: text("first_name").notNull(),
+  lastName: text("last_name").notNull(),
+  email: text("email").notNull().unique(),
+  phone: text("phone"),
+  address: text("address"),
+  city: text("city"),
+  state: text("state"),
+  zipCode: text("zip_code"),
+  loyaltyPoints: integer("loyalty_points").notNull().default(0),
+  clubStatus: text("club_status").notNull().default('none'), // 'none' | 'member' | 'vip'
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+export const insertCustomerSchema = createInsertSchema(customers).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+}).extend({
+  email: z.string().email("Invalid email address"),
+  clubStatus: z.enum(['none', 'member', 'vip']).default('none'),
+  loyaltyPoints: z.number().int().min(0).default(0),
+});
+
+export const updateCustomerSchema = createInsertSchema(customers).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+}).partial().extend({
+  email: z.string().email("Invalid email address").optional(),
+  clubStatus: z.enum(['none', 'member', 'vip']).optional(),
+  loyaltyPoints: z.number().int().min(0).optional(),
+});
+
+export type InsertCustomer = z.infer<typeof insertCustomerSchema>;
+export type UpdateCustomer = z.infer<typeof updateCustomerSchema>;
+export type Customer = typeof customers.$inferSelect;
+
+// Customer visits table to track visit history by experience
+export const customerVisits = pgTable("customer_visits", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  customerId: varchar("customer_id").notNull().references(() => customers.id, { onDelete: 'cascade' }),
+  reservationId: varchar("reservation_id").references(() => reservations.id, { onDelete: 'set null' }),
+  experienceId: varchar("experience_id").notNull().references(() => experiences.id, { onDelete: 'cascade' }),
+  visitDate: varchar("visit_date", { length: 10 }).notNull(), // YYYY-MM-DD format
+  visitTime: text("visit_time"), // HH:MM format
+  partySize: integer("party_size"),
+  status: text("status").notNull().default('completed'), // 'completed' | 'cancelled' | 'no_show'
+  totalSpent: decimal("total_spent", { precision: 10, scale: 2 }),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertCustomerVisitSchema = createInsertSchema(customerVisits).omit({
+  id: true,
+  createdAt: true,
+}).extend({
+  visitDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Visit date must be in YYYY-MM-DD format"),
+  status: z.enum(['completed', 'cancelled', 'no_show']).default('completed'),
+  totalSpent: z.string().optional().nullable(),
+});
+
+export type InsertCustomerVisit = z.infer<typeof insertCustomerVisitSchema>;
+export type CustomerVisit = typeof customerVisits.$inferSelect;
