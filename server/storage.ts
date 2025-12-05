@@ -16,6 +16,8 @@ import {
   customers,
   customerVisits,
   experienceDiscounts,
+  clubs,
+  clubExperienceDiscounts,
   type User,
   type UpsertUser,
   type Experience,
@@ -54,6 +56,12 @@ import {
   type ExperienceDiscount,
   type InsertExperienceDiscount,
   type UpdateExperienceDiscount,
+  type Club,
+  type InsertClub,
+  type UpdateClub,
+  type ClubExperienceDiscount,
+  type InsertClubExperienceDiscount,
+  type UpdateClubExperienceDiscount,
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, and, desc, sql, count, inArray, notInArray } from "drizzle-orm";
@@ -213,6 +221,22 @@ export interface IStorage {
   updateDiscount(id: string, discount: UpdateExperienceDiscount): Promise<ExperienceDiscount | undefined>;
   deleteDiscount(id: string): Promise<void>;
   incrementDiscountUsage(id: string): Promise<ExperienceDiscount | undefined>;
+  
+  // Club operations
+  getClubs(): Promise<Club[]>;
+  getClub(id: string): Promise<Club | undefined>;
+  createClub(club: InsertClub): Promise<Club>;
+  updateClub(id: string, club: UpdateClub): Promise<Club | undefined>;
+  deleteClub(id: string): Promise<void>;
+  
+  // Club experience discount operations
+  getClubExperienceDiscounts(clubId: string): Promise<ClubExperienceDiscount[]>;
+  getClubExperienceDiscountByClubAndExperience(clubId: string, experienceId: string): Promise<ClubExperienceDiscount | undefined>;
+  getAllClubExperienceDiscounts(): Promise<ClubExperienceDiscount[]>;
+  createClubExperienceDiscount(discount: InsertClubExperienceDiscount): Promise<ClubExperienceDiscount>;
+  updateClubExperienceDiscount(id: string, discount: UpdateClubExperienceDiscount): Promise<ClubExperienceDiscount | undefined>;
+  deleteClubExperienceDiscount(id: string): Promise<void>;
+  deleteClubExperienceDiscountsByClub(clubId: string): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -1682,6 +1706,75 @@ export class DatabaseStorage implements IStorage {
       .where(eq(experienceDiscounts.id, id))
       .returning();
     return updated;
+  }
+
+  // Club operations
+  async getClubs(): Promise<Club[]> {
+    return await db.select().from(clubs)
+      .orderBy(clubs.displayOrder, clubs.name);
+  }
+
+  async getClub(id: string): Promise<Club | undefined> {
+    const [club] = await db.select().from(clubs)
+      .where(eq(clubs.id, id));
+    return club;
+  }
+
+  async createClub(club: InsertClub): Promise<Club> {
+    const [newClub] = await db.insert(clubs).values(club).returning();
+    return newClub;
+  }
+
+  async updateClub(id: string, club: UpdateClub): Promise<Club | undefined> {
+    const [updated] = await db.update(clubs)
+      .set({ ...club, updatedAt: new Date() })
+      .where(eq(clubs.id, id))
+      .returning();
+    return updated;
+  }
+
+  async deleteClub(id: string): Promise<void> {
+    await db.delete(clubs).where(eq(clubs.id, id));
+  }
+
+  // Club experience discount operations
+  async getClubExperienceDiscounts(clubId: string): Promise<ClubExperienceDiscount[]> {
+    return await db.select().from(clubExperienceDiscounts)
+      .where(eq(clubExperienceDiscounts.clubId, clubId));
+  }
+
+  async getClubExperienceDiscountByClubAndExperience(clubId: string, experienceId: string): Promise<ClubExperienceDiscount | undefined> {
+    const [discount] = await db.select().from(clubExperienceDiscounts)
+      .where(and(
+        eq(clubExperienceDiscounts.clubId, clubId),
+        eq(clubExperienceDiscounts.experienceId, experienceId)
+      ));
+    return discount;
+  }
+
+  async getAllClubExperienceDiscounts(): Promise<ClubExperienceDiscount[]> {
+    return await db.select().from(clubExperienceDiscounts);
+  }
+
+  async createClubExperienceDiscount(discount: InsertClubExperienceDiscount): Promise<ClubExperienceDiscount> {
+    const [newDiscount] = await db.insert(clubExperienceDiscounts).values(discount).returning();
+    return newDiscount;
+  }
+
+  async updateClubExperienceDiscount(id: string, discount: UpdateClubExperienceDiscount): Promise<ClubExperienceDiscount | undefined> {
+    const [updated] = await db.update(clubExperienceDiscounts)
+      .set({ ...discount, updatedAt: new Date() })
+      .where(eq(clubExperienceDiscounts.id, id))
+      .returning();
+    return updated;
+  }
+
+  async deleteClubExperienceDiscount(id: string): Promise<void> {
+    await db.delete(clubExperienceDiscounts).where(eq(clubExperienceDiscounts.id, id));
+  }
+
+  async deleteClubExperienceDiscountsByClub(clubId: string): Promise<void> {
+    await db.delete(clubExperienceDiscounts).where(eq(clubExperienceDiscounts.clubId, clubId));
   }
 }
 
