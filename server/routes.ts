@@ -25,6 +25,8 @@ import {
   updateCustomerSchema,
   insertCustomerVisitSchema,
   updateUserRoleSchema,
+  insertExperienceDiscountSchema,
+  updateExperienceDiscountSchema,
   userRoles,
   timeSlots,
   reservations,
@@ -1625,6 +1627,93 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.status(204).send();
     } catch (error: any) {
       res.status(500).json({ message: "Failed to delete footer link: " + error.message });
+    }
+  });
+
+  // ============ EXPERIENCE DISCOUNTS ============
+
+  // Get all discounts (admin only)
+  app.get("/api/discounts", isAuthenticated, async (req, res) => {
+    try {
+      const discounts = await storage.getAllDiscounts();
+      res.json(discounts);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch discounts: " + error.message });
+    }
+  });
+
+  // Get discounts by experience (admin only)
+  app.get("/api/experiences/:experienceId/discounts", isAuthenticated, async (req, res) => {
+    try {
+      const discounts = await storage.getDiscountsByExperience(req.params.experienceId);
+      res.json(discounts);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch discounts: " + error.message });
+    }
+  });
+
+  // Get single discount (admin only)
+  app.get("/api/discounts/:id", isAuthenticated, async (req, res) => {
+    try {
+      const discount = await storage.getDiscount(req.params.id);
+      if (!discount) {
+        return res.status(404).json({ message: "Discount not found" });
+      }
+      res.json(discount);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch discount: " + error.message });
+    }
+  });
+
+  // Validate discount code (public - for checkout)
+  app.post("/api/experiences/:experienceId/validate-discount", async (req, res) => {
+    try {
+      const { code } = req.body;
+      if (!code) {
+        return res.status(400).json({ valid: false, message: "Discount code is required" });
+      }
+      const result = await storage.validateDiscountCode(req.params.experienceId, code);
+      res.json(result);
+    } catch (error: any) {
+      res.status(500).json({ valid: false, message: "Failed to validate discount code: " + error.message });
+    }
+  });
+
+  // Create discount (admin only)
+  app.post("/api/experiences/:experienceId/discounts", isAuthenticated, async (req, res) => {
+    try {
+      const validated = insertExperienceDiscountSchema.parse({
+        ...req.body,
+        experienceId: req.params.experienceId,
+      });
+      const discount = await storage.createDiscount(validated);
+      res.status(201).json(discount);
+    } catch (error: any) {
+      res.status(400).json({ message: "Failed to create discount: " + error.message });
+    }
+  });
+
+  // Update discount (admin only)
+  app.put("/api/discounts/:id", isAuthenticated, async (req, res) => {
+    try {
+      const validated = updateExperienceDiscountSchema.parse(req.body);
+      const discount = await storage.updateDiscount(req.params.id, validated);
+      if (!discount) {
+        return res.status(404).json({ message: "Discount not found" });
+      }
+      res.json(discount);
+    } catch (error: any) {
+      res.status(400).json({ message: "Failed to update discount: " + error.message });
+    }
+  });
+
+  // Delete discount (admin only)
+  app.delete("/api/discounts/:id", isAuthenticated, async (req, res) => {
+    try {
+      await storage.deleteDiscount(req.params.id);
+      res.status(204).send();
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to delete discount: " + error.message });
     }
   });
 
