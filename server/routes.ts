@@ -12,6 +12,7 @@ import {
   insertLocationTableSchema, 
   updateLocationTableSchema, 
   insertSiteSettingsSchema,
+  insertFooterLinkSchema,
   insertMealPeriodSchema,
   insertOperatingHoursSchema,
   insertFlowControlSchema,
@@ -1565,6 +1566,66 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Get available roles
   app.get("/api/users/roles", isAuthenticated, async (req, res) => {
     res.json(userRoles);
+  });
+
+  // ==================== FOOTER LINKS ROUTES ====================
+
+  // Get all footer links (public)
+  app.get("/api/footer-links", async (req, res) => {
+    try {
+      const links = await storage.getFooterLinks();
+      res.json(links);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch footer links: " + error.message });
+    }
+  });
+
+  // Get footer link by ID (admin only)
+  app.get("/api/footer-links/:id", isAuthenticated, async (req, res) => {
+    try {
+      const link = await storage.getFooterLink(req.params.id);
+      if (!link) {
+        return res.status(404).json({ message: "Footer link not found" });
+      }
+      res.json(link);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch footer link: " + error.message });
+    }
+  });
+
+  // Create footer link (admin only)
+  app.post("/api/footer-links", isAuthenticated, async (req, res) => {
+    try {
+      const validated = insertFooterLinkSchema.parse(req.body);
+      const link = await storage.createFooterLink(validated);
+      res.status(201).json(link);
+    } catch (error: any) {
+      res.status(400).json({ message: "Failed to create footer link: " + error.message });
+    }
+  });
+
+  // Update footer link (admin only)
+  app.put("/api/footer-links/:id", isAuthenticated, async (req, res) => {
+    try {
+      const validated = insertFooterLinkSchema.partial().parse(req.body);
+      const link = await storage.updateFooterLink(req.params.id, validated);
+      if (!link) {
+        return res.status(404).json({ message: "Footer link not found" });
+      }
+      res.json(link);
+    } catch (error: any) {
+      res.status(400).json({ message: "Failed to update footer link: " + error.message });
+    }
+  });
+
+  // Delete footer link (admin only)
+  app.delete("/api/footer-links/:id", isAuthenticated, async (req, res) => {
+    try {
+      await storage.deleteFooterLink(req.params.id);
+      res.status(204).send();
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to delete footer link: " + error.message });
+    }
   });
 
   const httpServer = createServer(app);
