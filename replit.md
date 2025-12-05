@@ -33,6 +33,7 @@ Preferred communication style: Simple, everyday language.
 
 **Database**: PostgreSQL via Neon serverless driver.
 **ORM**: Drizzle ORM for type-safe queries.
+**Table Prefix**: All tables use the `resy_` prefix to avoid conflicts when deployed as a module within a larger application (e.g., NashobaExperience).
 
 **Data Model Core Entities**:
 - `users`: Admin users with roles and active status.
