@@ -16,9 +16,9 @@ import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
-import { Plus, Pencil, Trash2, ExternalLink, Loader2, Upload, X } from "lucide-react";
-import type { Experience, InsertExperience, TimeSlot } from "@shared/schema";
-import { insertExperienceSchema } from "@shared/schema";
+import { Plus, Pencil, Trash2, ExternalLink, Loader2, Upload, X, Tag, Percent, DollarSign, Calendar } from "lucide-react";
+import type { Experience, InsertExperience, TimeSlot, ExperienceDiscount, InsertExperienceDiscount } from "@shared/schema";
+import { insertExperienceSchema, insertExperienceDiscountSchema } from "@shared/schema";
 import { ObjectUploader } from "@/components/ObjectUploader";
 import type { UploadResult } from "@uppy/core";
 
@@ -142,6 +142,7 @@ export default function AdminExperiences() {
 
 function ExperienceCard({ experience, onEdit }: { experience: Experience; onEdit: (exp: Experience) => void }) {
   const { toast } = useToast();
+  const [isDiscountDialogOpen, setIsDiscountDialogOpen] = useState(false);
 
   const deleteMutation = useMutation({
     mutationFn: async (id: string) => {
@@ -215,7 +216,7 @@ function ExperienceCard({ experience, onEdit }: { experience: Experience; onEdit
             ${parseFloat(experience.price).toFixed(2)} per person
           </p>
         )}
-        <div className="flex gap-2">
+        <div className="flex gap-2 flex-wrap">
           <Button
             variant="outline"
             size="sm"
@@ -226,6 +227,17 @@ function ExperienceCard({ experience, onEdit }: { experience: Experience; onEdit
             <Pencil className="w-3 h-3 mr-1" />
             Edit
           </Button>
+          {!experience.isExternal && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsDiscountDialogOpen(true)}
+              data-testid={`button-discounts-${experience.id}`}
+            >
+              <Tag className="w-3 h-3 mr-1" />
+              Discounts
+            </Button>
+          )}
           <AlertDialog>
             <AlertDialogTrigger asChild>
               <Button
@@ -261,7 +273,445 @@ function ExperienceCard({ experience, onEdit }: { experience: Experience; onEdit
           </AlertDialog>
         </div>
       </CardContent>
+
+      <DiscountManageDialog
+        experience={experience}
+        isOpen={isDiscountDialogOpen}
+        onOpenChange={setIsDiscountDialogOpen}
+      />
     </Card>
+  );
+}
+
+function DiscountManageDialog({ experience, isOpen, onOpenChange }: {
+  experience: Experience;
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const { toast } = useToast();
+  const [isAddingDiscount, setIsAddingDiscount] = useState(false);
+  const [editingDiscount, setEditingDiscount] = useState<ExperienceDiscount | null>(null);
+
+  const { data: discounts, isLoading } = useQuery<ExperienceDiscount[]>({
+    queryKey: ["/api/experiences", experience.id, "discounts"],
+    queryFn: async () => {
+      const res = await fetch(`/api/experiences/${experience.id}/discounts`);
+      if (!res.ok) throw new Error("Failed to fetch discounts");
+      return res.json();
+    },
+    enabled: isOpen,
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: async (id: string) => {
+      await apiRequest("DELETE", `/api/discounts/${id}`, {});
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/experiences", experience.id, "discounts"] });
+      toast({ title: "Discount Deleted", description: "The discount code has been removed." });
+    },
+    onError: (error: Error) => {
+      toast({ title: "Error", description: error.message, variant: "destructive" });
+    },
+  });
+
+  const handleDiscountSaved = () => {
+    setIsAddingDiscount(false);
+    setEditingDiscount(null);
+    queryClient.invalidateQueries({ queryKey: ["/api/experiences", experience.id, "discounts"] });
+  };
+
+  return (
+    <Dialog open={isOpen} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Discount Codes for {experience.name}</DialogTitle>
+          <DialogDescription>
+            Create and manage discount codes for this experience
+          </DialogDescription>
+        </DialogHeader>
+
+        {(isAddingDiscount || editingDiscount) ? (
+          <DiscountForm
+            experienceId={experience.id}
+            discount={editingDiscount}
+            onSuccess={handleDiscountSaved}
+            onCancel={() => {
+              setIsAddingDiscount(false);
+              setEditingDiscount(null);
+            }}
+          />
+        ) : (
+          <div className="space-y-4">
+            <Button
+              onClick={() => setIsAddingDiscount(true)}
+              data-testid="button-add-discount"
+            >
+              <Plus className="w-4 h-4 mr-2" />
+              Add Discount Code
+            </Button>
+
+            {isLoading ? (
+              <div className="flex items-center justify-center py-8">
+                <Loader2 className="w-6 h-6 animate-spin" />
+              </div>
+            ) : discounts && discounts.length > 0 ? (
+              <div className="space-y-3">
+                {discounts.map((discount) => (
+                  <Card key={discount.id} className="p-4">
+                    <div className="flex items-start justify-between gap-4">
+                      <div className="flex-1">
+                        <div className="flex items-center gap-2 mb-1">
+                          <code className="bg-muted px-2 py-1 rounded text-sm font-mono">
+                            {discount.code}
+                          </code>
+                          {discount.discountType === 'percentage' ? (
+                            <Badge variant="secondary" className="text-xs">
+                              <Percent className="w-3 h-3 mr-1" />
+                              {discount.discountValue}% off
+                            </Badge>
+                          ) : (
+                            <Badge variant="secondary" className="text-xs">
+                              <DollarSign className="w-3 h-3 mr-1" />
+                              ${parseFloat(discount.discountValue).toFixed(2)} off
+                            </Badge>
+                          )}
+                          {!discount.isActive && (
+                            <Badge variant="destructive" className="text-xs">Inactive</Badge>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap gap-3 text-xs text-muted-foreground mt-2">
+                          {discount.maxUses !== null && (
+                            <span>Uses: {discount.usedCount}/{discount.maxUses}</span>
+                          )}
+                          {discount.maxUses === null && (
+                            <span>Uses: {discount.usedCount} (unlimited)</span>
+                          )}
+                          {discount.validFrom && (
+                            <span className="flex items-center gap-1">
+                              <Calendar className="w-3 h-3" />
+                              From: {discount.validFrom}
+                            </span>
+                          )}
+                          {discount.validUntil && (
+                            <span className="flex items-center gap-1">
+                              <Calendar className="w-3 h-3" />
+                              Until: {discount.validUntil}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex gap-2">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => setEditingDiscount(discount)}
+                          data-testid={`button-edit-discount-${discount.id}`}
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </Button>
+                        <AlertDialog>
+                          <AlertDialogTrigger asChild>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              disabled={deleteMutation.isPending}
+                              data-testid={`button-delete-discount-${discount.id}`}
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </Button>
+                          </AlertDialogTrigger>
+                          <AlertDialogContent>
+                            <AlertDialogHeader>
+                              <AlertDialogTitle>Delete Discount?</AlertDialogTitle>
+                              <AlertDialogDescription>
+                                Are you sure you want to delete the discount code "{discount.code}"?
+                              </AlertDialogDescription>
+                            </AlertDialogHeader>
+                            <AlertDialogFooter>
+                              <AlertDialogCancel>Cancel</AlertDialogCancel>
+                              <AlertDialogAction
+                                onClick={() => deleteMutation.mutate(discount.id)}
+                                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                              >
+                                Delete
+                              </AlertDialogAction>
+                            </AlertDialogFooter>
+                          </AlertDialogContent>
+                        </AlertDialog>
+                      </div>
+                    </div>
+                  </Card>
+                ))}
+              </div>
+            ) : (
+              <Card>
+                <CardContent className="py-8 text-center">
+                  <Tag className="w-8 h-8 mx-auto mb-3 text-muted-foreground" />
+                  <p className="text-muted-foreground">No discount codes yet</p>
+                  <p className="text-sm text-muted-foreground mt-1">
+                    Create a code to offer discounts on this experience
+                  </p>
+                </CardContent>
+              </Card>
+            )}
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function DiscountForm({ experienceId, discount, onSuccess, onCancel }: {
+  experienceId: string;
+  discount: ExperienceDiscount | null;
+  onSuccess: () => void;
+  onCancel: () => void;
+}) {
+  const { toast } = useToast();
+
+  const form = useForm<InsertExperienceDiscount>({
+    resolver: zodResolver(insertExperienceDiscountSchema),
+    defaultValues: discount ? {
+      experienceId: discount.experienceId,
+      code: discount.code,
+      discountType: discount.discountType as 'percentage' | 'fixed',
+      discountValue: discount.discountValue,
+      maxUses: discount.maxUses ?? undefined,
+      validFrom: discount.validFrom ?? undefined,
+      validUntil: discount.validUntil ?? undefined,
+      isActive: discount.isActive,
+    } : {
+      experienceId,
+      code: "",
+      discountType: "percentage",
+      discountValue: "",
+      maxUses: undefined,
+      validFrom: undefined,
+      validUntil: undefined,
+      isActive: true,
+    },
+  });
+
+  const discountType = form.watch("discountType");
+
+  const saveMutation = useMutation({
+    mutationFn: async (data: InsertExperienceDiscount) => {
+      if (discount) {
+        await apiRequest("PUT", `/api/discounts/${discount.id}`, data);
+      } else {
+        await apiRequest("POST", `/api/experiences/${experienceId}/discounts`, data);
+      }
+    },
+    onSuccess: () => {
+      toast({
+        title: discount ? "Discount Updated" : "Discount Created",
+        description: discount ? "The discount code has been updated." : "The new discount code has been created.",
+      });
+      onSuccess();
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Error",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+  });
+
+  const onSubmit = (data: InsertExperienceDiscount) => {
+    saveMutation.mutate(data);
+  };
+
+  return (
+    <Form {...form}>
+      <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+        <FormField
+          control={form.control}
+          name="code"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Discount Code</FormLabel>
+              <FormControl>
+                <Input
+                  placeholder="e.g., WINE20"
+                  {...field}
+                  onChange={(e) => field.onChange(e.target.value.toUpperCase())}
+                  data-testid="input-discount-code"
+                />
+              </FormControl>
+              <FormDescription>
+                Customers will enter this code at checkout
+              </FormDescription>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+
+        <div className="grid grid-cols-2 gap-4">
+          <FormField
+            control={form.control}
+            name="discountType"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Discount Type</FormLabel>
+                <Select onValueChange={field.onChange} value={field.value || "percentage"}>
+                  <FormControl>
+                    <SelectTrigger data-testid="select-discount-type">
+                      <SelectValue placeholder="Select type" />
+                    </SelectTrigger>
+                  </FormControl>
+                  <SelectContent>
+                    <SelectItem value="percentage">Percentage (%)</SelectItem>
+                    <SelectItem value="fixed">Fixed Amount ($)</SelectItem>
+                  </SelectContent>
+                </Select>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <FormField
+            control={form.control}
+            name="discountValue"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>
+                  {discountType === 'percentage' ? 'Percentage Off' : 'Amount Off ($)'}
+                </FormLabel>
+                <FormControl>
+                  <Input
+                    type="number"
+                    step={discountType === 'percentage' ? "1" : "0.01"}
+                    placeholder={discountType === 'percentage' ? "20" : "10.00"}
+                    {...field}
+                    value={field.value || ""}
+                    data-testid="input-discount-value"
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+        </div>
+
+        <FormField
+          control={form.control}
+          name="maxUses"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Maximum Uses (Optional)</FormLabel>
+              <FormControl>
+                <Input
+                  type="number"
+                  placeholder="Leave empty for unlimited"
+                  {...field}
+                  value={field.value ?? ""}
+                  onChange={(e) => field.onChange(e.target.value ? parseInt(e.target.value) : undefined)}
+                  data-testid="input-max-uses"
+                />
+              </FormControl>
+              <FormDescription>
+                How many times this code can be used in total
+              </FormDescription>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+
+        <div className="grid grid-cols-2 gap-4">
+          <FormField
+            control={form.control}
+            name="validFrom"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Valid From (Optional)</FormLabel>
+                <FormControl>
+                  <Input
+                    type="date"
+                    {...field}
+                    value={field.value ?? ""}
+                    onChange={(e) => field.onChange(e.target.value || undefined)}
+                    data-testid="input-valid-from"
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <FormField
+            control={form.control}
+            name="validUntil"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Valid Until (Optional)</FormLabel>
+                <FormControl>
+                  <Input
+                    type="date"
+                    {...field}
+                    value={field.value ?? ""}
+                    onChange={(e) => field.onChange(e.target.value || undefined)}
+                    data-testid="input-valid-until"
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+        </div>
+
+        <FormField
+          control={form.control}
+          name="isActive"
+          render={({ field }) => (
+            <FormItem className="flex flex-row items-center justify-between rounded-md border p-4">
+              <div className="space-y-0.5">
+                <FormLabel>Active</FormLabel>
+                <FormDescription>
+                  Enable or disable this discount code
+                </FormDescription>
+              </div>
+              <FormControl>
+                <Switch
+                  checked={field.value}
+                  onCheckedChange={field.onChange}
+                  data-testid="switch-discount-active"
+                />
+              </FormControl>
+            </FormItem>
+          )}
+        />
+
+        <div className="flex gap-2 pt-4">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onCancel}
+            className="flex-1"
+          >
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            disabled={saveMutation.isPending}
+            className="flex-1"
+            data-testid="button-save-discount"
+          >
+            {saveMutation.isPending ? (
+              <>
+                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                Saving...
+              </>
+            ) : discount ? (
+              "Update Discount"
+            ) : (
+              "Create Discount"
+            )}
+          </Button>
+        </div>
+      </form>
+    </Form>
   );
 }
 
