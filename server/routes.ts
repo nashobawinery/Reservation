@@ -27,6 +27,10 @@ import {
   updateUserRoleSchema,
   insertExperienceDiscountSchema,
   updateExperienceDiscountSchema,
+  insertClubSchema,
+  updateClubSchema,
+  insertClubExperienceDiscountSchema,
+  updateClubExperienceDiscountSchema,
   userRoles,
   timeSlots,
   reservations,
@@ -1714,6 +1718,157 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.status(204).send();
     } catch (error: any) {
       res.status(500).json({ message: "Failed to delete discount: " + error.message });
+    }
+  });
+
+  // ============== CLUB ROUTES ==============
+
+  // Get all clubs (admin only)
+  app.get("/api/clubs", isAuthenticated, async (req, res) => {
+    try {
+      const clubs = await storage.getClubs();
+      res.json(clubs);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch clubs: " + error.message });
+    }
+  });
+
+  // Get single club (admin only)
+  app.get("/api/clubs/:id", isAuthenticated, async (req, res) => {
+    try {
+      const club = await storage.getClub(req.params.id);
+      if (!club) {
+        return res.status(404).json({ message: "Club not found" });
+      }
+      res.json(club);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch club: " + error.message });
+    }
+  });
+
+  // Create club (admin only)
+  app.post("/api/clubs", isAuthenticated, async (req, res) => {
+    try {
+      const validated = insertClubSchema.parse(req.body);
+      const club = await storage.createClub(validated);
+      res.status(201).json(club);
+    } catch (error: any) {
+      res.status(400).json({ message: "Failed to create club: " + error.message });
+    }
+  });
+
+  // Update club (admin only)
+  app.put("/api/clubs/:id", isAuthenticated, async (req, res) => {
+    try {
+      const validated = updateClubSchema.parse(req.body);
+      const club = await storage.updateClub(req.params.id, validated);
+      if (!club) {
+        return res.status(404).json({ message: "Club not found" });
+      }
+      res.json(club);
+    } catch (error: any) {
+      res.status(400).json({ message: "Failed to update club: " + error.message });
+    }
+  });
+
+  // Delete club (admin only)
+  app.delete("/api/clubs/:id", isAuthenticated, async (req, res) => {
+    try {
+      await storage.deleteClub(req.params.id);
+      res.status(204).send();
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to delete club: " + error.message });
+    }
+  });
+
+  // Get club experience discounts for a club (admin only)
+  app.get("/api/clubs/:clubId/discounts", isAuthenticated, async (req, res) => {
+    try {
+      const discounts = await storage.getClubExperienceDiscounts(req.params.clubId);
+      res.json(discounts);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch club discounts: " + error.message });
+    }
+  });
+
+  // Get all club experience discounts (admin only)
+  app.get("/api/club-discounts", isAuthenticated, async (req, res) => {
+    try {
+      const discounts = await storage.getAllClubExperienceDiscounts();
+      res.json(discounts);
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch club discounts: " + error.message });
+    }
+  });
+
+  // Create club experience discount (admin only)
+  app.post("/api/clubs/:clubId/discounts", isAuthenticated, async (req, res) => {
+    try {
+      const validated = insertClubExperienceDiscountSchema.parse({
+        ...req.body,
+        clubId: req.params.clubId,
+      });
+      
+      // Check if discount already exists for this club/experience combo
+      const existing = await storage.getClubExperienceDiscountByClubAndExperience(
+        req.params.clubId,
+        validated.experienceId
+      );
+      if (existing) {
+        return res.status(400).json({ message: "A discount for this experience already exists for this club" });
+      }
+      
+      const discount = await storage.createClubExperienceDiscount(validated);
+      res.status(201).json(discount);
+    } catch (error: any) {
+      res.status(400).json({ message: "Failed to create club discount: " + error.message });
+    }
+  });
+
+  // Update club experience discount (admin only)
+  app.put("/api/club-discounts/:id", isAuthenticated, async (req, res) => {
+    try {
+      const validated = updateClubExperienceDiscountSchema.parse(req.body);
+      const discount = await storage.updateClubExperienceDiscount(req.params.id, validated);
+      if (!discount) {
+        return res.status(404).json({ message: "Club discount not found" });
+      }
+      res.json(discount);
+    } catch (error: any) {
+      res.status(400).json({ message: "Failed to update club discount: " + error.message });
+    }
+  });
+
+  // Delete club experience discount (admin only)
+  app.delete("/api/club-discounts/:id", isAuthenticated, async (req, res) => {
+    try {
+      await storage.deleteClubExperienceDiscount(req.params.id);
+      res.status(204).send();
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to delete club discount: " + error.message });
+    }
+  });
+
+  // Get club discount for a specific experience (public - for booking)
+  app.get("/api/clubs/:clubId/experiences/:experienceId/discount", async (req, res) => {
+    try {
+      const discount = await storage.getClubExperienceDiscountByClubAndExperience(
+        req.params.clubId,
+        req.params.experienceId
+      );
+      if (!discount) {
+        return res.json({ hasDiscount: false });
+      }
+      if (!discount.isActive) {
+        return res.json({ hasDiscount: false });
+      }
+      res.json({
+        hasDiscount: true,
+        discountType: discount.discountType,
+        discountValue: discount.discountValue,
+      });
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to fetch club discount: " + error.message });
     }
   });
 
