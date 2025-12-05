@@ -36,8 +36,9 @@ Preferred communication style: Simple, everyday language.
 
 **Data Model Core Entities**:
 - `users`: Admin users with roles and active status.
-- `experiences`: Bookable offerings with descriptions, images, pricing, advance booking restrictions, and external URL support.
-- `reservations`: Customer bookings with status tracking (pending, confirmed, cancelled), linked to customer profiles.
+- `experiences`: Bookable offerings with descriptions, images, pricing, advance booking restrictions, external URL support, and loyalty points earned per booking.
+- `experienceDiscounts`: Discount codes for experiences supporting percentage or fixed amount discounts with usage limits and date validity.
+- `reservations`: Customer bookings with status tracking (pending, confirmed, cancelled), linked to customer profiles, and discount code tracking.
 - `timeSlots`: Available slots for ticketed experiences.
 - `locations`: Physical locations with associated settings.
 - `locationTables`: Table inventory with capacity, labels, combinability, and pause functionality.

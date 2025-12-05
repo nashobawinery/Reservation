@@ -344,6 +344,7 @@ export const reservations = pgTable("reservations", {
   partySize: integer("party_size"), // for table reservations
   ticketQuantity: integer("ticket_quantity"), // for ticketed events
   totalAmount: decimal("total_amount", { precision: 10, scale: 2 }),
+  discountCode: text("discount_code"), // Applied discount code
   status: text("status").notNull().default('pending'), // 'pending' | 'confirmed' | 'cancelled'
   paymentIntentId: text("payment_intent_id"), // Stripe payment intent ID
   specialRequests: text("special_requests"),

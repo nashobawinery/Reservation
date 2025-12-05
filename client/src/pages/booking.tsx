@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Calendar } from "@/components/ui/calendar";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { ArrowLeft, Calendar as CalendarIcon, Clock, Users, Loader2, ExternalLink } from "lucide-react";
+import { ArrowLeft, Calendar as CalendarIcon, Clock, Users, Loader2, ExternalLink, Tag, Check, X } from "lucide-react";
 import type { Experience, TimeSlot } from "@shared/schema";
 import { format, addDays, startOfToday } from "date-fns";
 
@@ -58,6 +58,14 @@ export default function Booking() {
     privateEventMessage?: string;
   }>({});
   const [loadingAvailability, setLoadingAvailability] = useState(false);
+  const [discountCode, setDiscountCode] = useState("");
+  const [discountValidating, setDiscountValidating] = useState(false);
+  const [appliedDiscount, setAppliedDiscount] = useState<{
+    code: string;
+    discountType: 'percentage' | 'fixed';
+    discountValue: string;
+  } | null>(null);
+  const [discountError, setDiscountError] = useState<string | null>(null);
 
   const { data: experience, isLoading: experienceLoading } = useQuery<Experience>({
     queryKey: ["/api/experiences", id],
@@ -161,6 +169,59 @@ export default function Booking() {
     fetchTableAvailability();
   }, [selectedDate, experience, watchedPartySize]);
 
+  const validateDiscountCode = async () => {
+    if (!discountCode.trim() || !experience) return;
+    
+    setDiscountValidating(true);
+    setDiscountError(null);
+    
+    try {
+      const response = await fetch(`/api/experiences/${experience.id}/validate-discount`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: discountCode.trim() }),
+      });
+      
+      const result = await response.json();
+      
+      if (result.valid) {
+        setAppliedDiscount({
+          code: result.code,
+          discountType: result.discountType,
+          discountValue: result.discountValue,
+        });
+        setDiscountError(null);
+        setDiscountCode("");
+      } else {
+        setDiscountError(result.message || "Invalid discount code");
+        setAppliedDiscount(null);
+      }
+    } catch (error) {
+      setDiscountError("Failed to validate discount code");
+      setAppliedDiscount(null);
+    } finally {
+      setDiscountValidating(false);
+    }
+  };
+
+  const removeDiscount = () => {
+    setAppliedDiscount(null);
+    setDiscountCode("");
+    setDiscountError(null);
+  };
+
+  const calculateDiscountedTotal = (baseTotal: number): number => {
+    if (!appliedDiscount) return baseTotal;
+    
+    if (appliedDiscount.discountType === 'percentage') {
+      const discountAmount = baseTotal * (parseFloat(appliedDiscount.discountValue) / 100);
+      return Math.max(0, baseTotal - discountAmount);
+    } else {
+      const discountAmount = parseFloat(appliedDiscount.discountValue);
+      return Math.max(0, baseTotal - discountAmount);
+    }
+  };
+
   const createReservationMutation = useMutation({
     mutationFn: async (data: BookingFormValues) => {
       if (!experience || !selectedDate) {
@@ -168,6 +229,10 @@ export default function Booking() {
       }
 
       const selectedSlot = availableSlotsForDay.find(slot => slot.id === selectedTimeSlotId);
+
+      const quantity = experience.reservationType === 'ticketed' ? (data.ticketQuantity || 1) : (data.partySize || 1);
+      const baseTotal = experience.price ? parseFloat(experience.price) * quantity : 0;
+      const finalTotal = calculateDiscountedTotal(baseTotal);
 
       const reservationData = {
         experienceId: experience.id,
@@ -182,11 +247,10 @@ export default function Booking() {
         timeSlotId: selectedTimeSlotId || null,
         partySize: experience.reservationType === 'table' ? data.partySize : null,
         ticketQuantity: experience.reservationType === 'ticketed' ? data.ticketQuantity : null,
-        totalAmount: experience.price
-          ? (parseFloat(experience.price) * (experience.reservationType === 'ticketed' ? (data.ticketQuantity || 1) : (data.partySize || 1))).toString()
-          : null,
+        totalAmount: finalTotal > 0 ? finalTotal.toString() : null,
         status: 'pending',
         specialRequests: data.specialRequests || null,
+        discountCode: appliedDiscount?.code || null,
       };
 
       const response = await apiRequest("POST", "/api/reservations", reservationData);
@@ -672,6 +736,71 @@ export default function Booking() {
                     />
                   )}
 
+                  {experience.price && parseFloat(experience.price) > 0 && shouldShowPrice && (
+                    <div className="space-y-2">
+                      <FormLabel>Discount Code</FormLabel>
+                      {appliedDiscount ? (
+                        <div className="flex items-center justify-between rounded-md border border-green-500 bg-green-50 dark:bg-green-950 p-3">
+                          <div className="flex items-center gap-2">
+                            <Check className="w-4 h-4 text-green-600" />
+                            <span className="text-sm font-medium text-green-700 dark:text-green-300">
+                              {appliedDiscount.code} applied
+                            </span>
+                            <span className="text-xs text-green-600 dark:text-green-400">
+                              ({appliedDiscount.discountType === 'percentage' 
+                                ? `${appliedDiscount.discountValue}% off` 
+                                : `$${parseFloat(appliedDiscount.discountValue).toFixed(2)} off`})
+                            </span>
+                          </div>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={removeDiscount}
+                            className="h-6 w-6 p-0"
+                            data-testid="button-remove-discount"
+                          >
+                            <X className="w-4 h-4" />
+                          </Button>
+                        </div>
+                      ) : (
+                        <div className="flex gap-2">
+                          <Input
+                            placeholder="Enter discount code"
+                            value={discountCode}
+                            onChange={(e) => {
+                              setDiscountCode(e.target.value.toUpperCase());
+                              setDiscountError(null);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                validateDiscountCode();
+                              }
+                            }}
+                            data-testid="input-discount-code"
+                          />
+                          <Button
+                            type="button"
+                            variant="outline"
+                            onClick={validateDiscountCode}
+                            disabled={discountValidating || !discountCode.trim()}
+                            data-testid="button-apply-discount"
+                          >
+                            {discountValidating ? (
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                            ) : (
+                              "Apply"
+                            )}
+                          </Button>
+                        </div>
+                      )}
+                      {discountError && (
+                        <p className="text-sm text-destructive">{discountError}</p>
+                      )}
+                    </div>
+                  )}
+
                   <FormField
                     control={form.control}
                     name="specialRequests"
@@ -689,6 +818,33 @@ export default function Booking() {
                       </FormItem>
                     )}
                   />
+
+                  {appliedDiscount && experience.price && parseFloat(experience.price) > 0 && (
+                    <div className="rounded-md bg-muted p-4 space-y-2">
+                      <div className="flex justify-between text-sm">
+                        <span className="text-muted-foreground">Subtotal</span>
+                        <span>
+                          ${(parseFloat(experience.price) * (isTicketed ? (form.watch('ticketQuantity') || 1) : (form.watch('partySize') || 1))).toFixed(2)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-sm text-green-600">
+                        <span>Discount ({appliedDiscount.code})</span>
+                        <span>
+                          -{appliedDiscount.discountType === 'percentage' 
+                            ? `${appliedDiscount.discountValue}%`
+                            : `$${parseFloat(appliedDiscount.discountValue).toFixed(2)}`}
+                        </span>
+                      </div>
+                      <div className="flex justify-between font-semibold border-t pt-2">
+                        <span>Total</span>
+                        <span>
+                          ${calculateDiscountedTotal(
+                            parseFloat(experience.price) * (isTicketed ? (form.watch('ticketQuantity') || 1) : (form.watch('partySize') || 1))
+                          ).toFixed(2)}
+                        </span>
+                      </div>
+                    </div>
+                  )}
 
                   <Button
                     type="submit"
