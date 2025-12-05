@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Calendar } from "@/components/ui/calendar";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { ArrowLeft, Calendar as CalendarIcon, Clock, Users, Loader2, ExternalLink, Tag, Check, X } from "lucide-react";
+import { ArrowLeft, Calendar as CalendarIcon, Clock, Users, Loader2, ExternalLink, Tag, Check, X, Crown } from "lucide-react";
 import type { Experience, TimeSlot } from "@shared/schema";
 import { format, addDays, startOfToday } from "date-fns";
 
@@ -66,6 +66,12 @@ export default function Booking() {
     discountValue: string;
   } | null>(null);
   const [discountError, setDiscountError] = useState<string | null>(null);
+  const [clubDiscount, setClubDiscount] = useState<{
+    clubName: string;
+    discountType: 'percentage' | 'fixed';
+    discountValue: string;
+  } | null>(null);
+  const [checkingClubDiscount, setCheckingClubDiscount] = useState(false);
 
   const { data: experience, isLoading: experienceLoading } = useQuery<Experience>({
     queryKey: ["/api/experiences", id],
@@ -169,6 +175,56 @@ export default function Booking() {
     fetchTableAvailability();
   }, [selectedDate, experience, watchedPartySize]);
 
+  // Watch email for club discount check
+  const watchedEmail = form.watch('customerEmail');
+  
+  // Check for club discount when email changes (debounced)
+  useEffect(() => {
+    const checkClubDiscount = async () => {
+      if (!watchedEmail || !experience) {
+        setClubDiscount(null);
+        return;
+      }
+      
+      // Basic email validation
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      if (!emailRegex.test(watchedEmail)) {
+        return;
+      }
+      
+      setCheckingClubDiscount(true);
+      
+      try {
+        const response = await fetch(`/api/experiences/${experience.id}/check-club-discount`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: watchedEmail }),
+        });
+        
+        const result = await response.json();
+        
+        if (result.hasDiscount) {
+          setClubDiscount({
+            clubName: result.clubName,
+            discountType: result.discountType,
+            discountValue: result.discountValue,
+          });
+        } else {
+          setClubDiscount(null);
+        }
+      } catch (error) {
+        console.error("Error checking club discount:", error);
+        setClubDiscount(null);
+      } finally {
+        setCheckingClubDiscount(false);
+      }
+    };
+    
+    // Debounce the check
+    const timeoutId = setTimeout(checkClubDiscount, 500);
+    return () => clearTimeout(timeoutId);
+  }, [watchedEmail, experience]);
+
   const validateDiscountCode = async () => {
     if (!discountCode.trim() || !experience) return;
     
@@ -210,14 +266,48 @@ export default function Booking() {
     setDiscountError(null);
   };
 
-  const calculateDiscountedTotal = (baseTotal: number): number => {
-    if (!appliedDiscount) return baseTotal;
+  // Get the best discount (club discount or promo code, whichever saves more)
+  // Uses watched values to recalculate when quantity changes
+  const watchedTicketQuantity = form.watch('ticketQuantity');
+  
+  const getActiveDiscount = (): { type: 'club' | 'promo'; discountType: 'percentage' | 'fixed'; discountValue: string; label: string } | null => {
+    if (!clubDiscount && !appliedDiscount) return null;
+    if (clubDiscount && !appliedDiscount) {
+      return { type: 'club', discountType: clubDiscount.discountType, discountValue: clubDiscount.discountValue, label: clubDiscount.clubName };
+    }
+    if (!clubDiscount && appliedDiscount) {
+      return { type: 'promo', discountType: appliedDiscount.discountType, discountValue: appliedDiscount.discountValue, label: appliedDiscount.code };
+    }
+    // Both exist - calculate which saves more using full subtotal
+    const basePrice = experience?.price ? parseFloat(experience.price) : 0;
+    const quantity = experience?.reservationType === 'ticketed' 
+      ? (watchedTicketQuantity || 1) 
+      : (watchedPartySize || 1);
+    const subtotal = basePrice * quantity;
     
-    if (appliedDiscount.discountType === 'percentage') {
-      const discountAmount = baseTotal * (parseFloat(appliedDiscount.discountValue) / 100);
+    const clubSaving = clubDiscount!.discountType === 'percentage' 
+      ? subtotal * (parseFloat(clubDiscount!.discountValue) / 100)
+      : parseFloat(clubDiscount!.discountValue);
+    const promoSaving = appliedDiscount!.discountType === 'percentage'
+      ? subtotal * (parseFloat(appliedDiscount!.discountValue) / 100)
+      : parseFloat(appliedDiscount!.discountValue);
+    
+    if (clubSaving >= promoSaving) {
+      return { type: 'club', discountType: clubDiscount!.discountType, discountValue: clubDiscount!.discountValue, label: clubDiscount!.clubName };
+    }
+    return { type: 'promo', discountType: appliedDiscount!.discountType, discountValue: appliedDiscount!.discountValue, label: appliedDiscount!.code };
+  };
+  
+  const activeDiscount = getActiveDiscount();
+  
+  const calculateDiscountedTotal = (baseTotal: number): number => {
+    if (!activeDiscount) return baseTotal;
+    
+    if (activeDiscount.discountType === 'percentage') {
+      const discountAmount = baseTotal * (parseFloat(activeDiscount.discountValue) / 100);
       return Math.max(0, baseTotal - discountAmount);
     } else {
-      const discountAmount = parseFloat(appliedDiscount.discountValue);
+      const discountAmount = parseFloat(activeDiscount.discountValue);
       return Math.max(0, baseTotal - discountAmount);
     }
   };
@@ -737,67 +827,95 @@ export default function Booking() {
                   )}
 
                   {experience.price && parseFloat(experience.price) > 0 && shouldShowPrice && (
-                    <div className="space-y-2">
-                      <FormLabel>Discount Code</FormLabel>
-                      {appliedDiscount ? (
-                        <div className="flex items-center justify-between rounded-md border border-green-500 bg-green-50 dark:bg-green-950 p-3">
+                    <div className="space-y-3">
+                      {clubDiscount && (
+                        <div className="flex items-center justify-between rounded-md border border-primary bg-primary/5 p-3" data-testid="club-discount-banner">
                           <div className="flex items-center gap-2">
-                            <Check className="w-4 h-4 text-green-600" />
-                            <span className="text-sm font-medium text-green-700 dark:text-green-300">
-                              {appliedDiscount.code} applied
+                            <Crown className="w-4 h-4 text-primary" />
+                            <span className="text-sm font-medium text-primary">
+                              {clubDiscount.clubName} Member
                             </span>
-                            <span className="text-xs text-green-600 dark:text-green-400">
-                              ({appliedDiscount.discountType === 'percentage' 
-                                ? `${appliedDiscount.discountValue}% off` 
-                                : `$${parseFloat(appliedDiscount.discountValue).toFixed(2)} off`})
+                            <span className="text-xs text-primary/80">
+                              ({clubDiscount.discountType === 'percentage' 
+                                ? `${clubDiscount.discountValue}% off` 
+                                : `$${parseFloat(clubDiscount.discountValue).toFixed(2)} off`})
                             </span>
                           </div>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            onClick={removeDiscount}
-                            className="h-6 w-6 p-0"
-                            data-testid="button-remove-discount"
-                          >
-                            <X className="w-4 h-4" />
-                          </Button>
-                        </div>
-                      ) : (
-                        <div className="flex gap-2">
-                          <Input
-                            placeholder="Enter discount code"
-                            value={discountCode}
-                            onChange={(e) => {
-                              setDiscountCode(e.target.value.toUpperCase());
-                              setDiscountError(null);
-                            }}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                validateDiscountCode();
-                              }
-                            }}
-                            data-testid="input-discount-code"
-                          />
-                          <Button
-                            type="button"
-                            variant="outline"
-                            onClick={validateDiscountCode}
-                            disabled={discountValidating || !discountCode.trim()}
-                            data-testid="button-apply-discount"
-                          >
-                            {discountValidating ? (
-                              <Loader2 className="w-4 h-4 animate-spin" />
-                            ) : (
-                              "Apply"
-                            )}
-                          </Button>
+                          {checkingClubDiscount && (
+                            <Loader2 className="w-4 h-4 animate-spin text-primary" />
+                          )}
                         </div>
                       )}
-                      {discountError && (
-                        <p className="text-sm text-destructive">{discountError}</p>
-                      )}
+                      
+                      <div>
+                        <FormLabel>Discount Code</FormLabel>
+                        {appliedDiscount ? (
+                          <div className="flex items-center justify-between rounded-md border border-green-500 bg-green-50 dark:bg-green-950 p-3 mt-1">
+                            <div className="flex items-center gap-2">
+                              <Check className="w-4 h-4 text-green-600" />
+                              <span className="text-sm font-medium text-green-700 dark:text-green-300">
+                                {appliedDiscount.code} applied
+                              </span>
+                              <span className="text-xs text-green-600 dark:text-green-400">
+                                ({appliedDiscount.discountType === 'percentage' 
+                                  ? `${appliedDiscount.discountValue}% off` 
+                                  : `$${parseFloat(appliedDiscount.discountValue).toFixed(2)} off`})
+                              </span>
+                            </div>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={removeDiscount}
+                              className="h-6 w-6 p-0"
+                              data-testid="button-remove-discount"
+                            >
+                              <X className="w-4 h-4" />
+                            </Button>
+                          </div>
+                        ) : (
+                          <div className="flex gap-2 mt-1">
+                            <Input
+                              placeholder="Enter discount code"
+                              value={discountCode}
+                              onChange={(e) => {
+                                setDiscountCode(e.target.value.toUpperCase());
+                                setDiscountError(null);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  validateDiscountCode();
+                                }
+                              }}
+                              data-testid="input-discount-code"
+                            />
+                            <Button
+                              type="button"
+                              variant="outline"
+                              onClick={validateDiscountCode}
+                              disabled={discountValidating || !discountCode.trim()}
+                              data-testid="button-apply-discount"
+                            >
+                              {discountValidating ? (
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                              ) : (
+                                "Apply"
+                              )}
+                            </Button>
+                          </div>
+                        )}
+                        {discountError && (
+                          <p className="text-sm text-destructive mt-1">{discountError}</p>
+                        )}
+                        {clubDiscount && appliedDiscount && activeDiscount && (
+                          <p className="text-xs text-muted-foreground mt-1">
+                            {activeDiscount.type === 'club' 
+                              ? "Your club membership discount is being applied (it's better than the promo code)."
+                              : "Your promo code discount is being applied (it's better than your club discount)."}
+                          </p>
+                        )}
+                      </div>
                     </div>
                   )}
 
@@ -819,8 +937,8 @@ export default function Booking() {
                     )}
                   />
 
-                  {appliedDiscount && experience.price && parseFloat(experience.price) > 0 && (
-                    <div className="rounded-md bg-muted p-4 space-y-2">
+                  {activeDiscount && experience.price && parseFloat(experience.price) > 0 && (
+                    <div className="rounded-md bg-muted p-4 space-y-2" data-testid="pricing-summary">
                       <div className="flex justify-between text-sm">
                         <span className="text-muted-foreground">Subtotal</span>
                         <span>
@@ -828,11 +946,14 @@ export default function Booking() {
                         </span>
                       </div>
                       <div className="flex justify-between text-sm text-green-600">
-                        <span>Discount ({appliedDiscount.code})</span>
+                        <span className="flex items-center gap-1">
+                          {activeDiscount.type === 'club' && <Crown className="w-3 h-3" />}
+                          {activeDiscount.type === 'club' ? `${activeDiscount.label} Discount` : `Discount (${activeDiscount.label})`}
+                        </span>
                         <span>
-                          -{appliedDiscount.discountType === 'percentage' 
-                            ? `${appliedDiscount.discountValue}%`
-                            : `$${parseFloat(appliedDiscount.discountValue).toFixed(2)}`}
+                          -{activeDiscount.discountType === 'percentage' 
+                            ? `${activeDiscount.discountValue}%`
+                            : `$${parseFloat(activeDiscount.discountValue).toFixed(2)}`}
                         </span>
                       </div>
                       <div className="flex justify-between font-semibold border-t pt-2">

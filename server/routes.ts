@@ -1872,6 +1872,46 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Check for club member discount by email (public - for booking)
+  app.post("/api/experiences/:experienceId/check-club-discount", async (req, res) => {
+    try {
+      const { email } = req.body;
+      if (!email) {
+        return res.json({ hasDiscount: false });
+      }
+      
+      // Look up customer by email
+      const customer = await storage.getCustomerByEmail(email);
+      if (!customer || !customer.clubId) {
+        return res.json({ hasDiscount: false });
+      }
+      
+      // Check if club is active
+      const club = await storage.getClub(customer.clubId);
+      if (!club || !club.isActive) {
+        return res.json({ hasDiscount: false });
+      }
+      
+      // Check for club discount for this experience
+      const discount = await storage.getClubExperienceDiscountByClubAndExperience(
+        customer.clubId,
+        req.params.experienceId
+      );
+      if (!discount || !discount.isActive) {
+        return res.json({ hasDiscount: false });
+      }
+      
+      res.json({
+        hasDiscount: true,
+        clubName: club.name,
+        discountType: discount.discountType,
+        discountValue: discount.discountValue,
+      });
+    } catch (error: any) {
+      res.status(500).json({ message: "Failed to check club discount: " + error.message });
+    }
+  });
+
   const httpServer = createServer(app);
 
   return httpServer;

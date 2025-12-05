@@ -44,10 +44,19 @@ Preferred communication style: Simple, everyday language.
 - `locationTables`: Table inventory with capacity, labels, combinability, and pause functionality.
 - `siteSettings`: Dynamic header content and company information.
 - `footerLinks`: Customizable links for footer with name, URL, icon, and display order.
-- `customers`: Profiles with contact info, loyalty points, and club status.
+- `customers`: Profiles with contact info, loyalty points, and club membership (via clubId).
 - `customer_visits`: Visit history linked to customers, reservations, and experiences.
 - `special_dates`: Experience-specific closure dates.
 - `privateEvents`: Location-specific time-based blocking events.
+- `clubs`: Membership tiers with name, description, displayOrder, and isActive status.
+- `clubExperienceDiscounts`: Experience-specific discounts for club members, supporting percentage or fixed amount discounts.
+
+**Club Membership System**:
+- Supports multiple club tiers (e.g., Wine Club, Reserve Wine Club, Barrel Club, Founders Club).
+- Each club can have different discounts per experience, allowing tiered benefits.
+- Customers linked to clubs via `clubId` receive automatic discount detection during booking.
+- Club discounts are compared with promo codes and the better discount is applied.
+- Admin can manage clubs and their experience-specific discounts via the Clubs admin page.
 
 **Flow Control System**:
 - `mealPeriods`: Defines named time periods per location.
