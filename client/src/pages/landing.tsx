@@ -2,8 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { ExternalLink, Calendar, Wine, Users } from "lucide-react";
-import type { Experience, SiteSettings } from "@shared/schema";
+import { ExternalLink, Calendar, Wine, Users, Link2 } from "lucide-react";
+import type { Experience, SiteSettings, FooterLink } from "@shared/schema";
 import heroImage from "@assets/generated_images/Winery_hero_vineyard_landscape_1f84c262.png";
 
 export default function Landing() {
@@ -13,6 +13,10 @@ export default function Landing() {
 
   const { data: settings } = useQuery<SiteSettings>({
     queryKey: ["/api/settings"],
+  });
+
+  const { data: footerLinks = [] } = useQuery<FooterLink[]>({
+    queryKey: ["/api/footer-links"],
   });
 
   const activeExperiences = experiences?.filter(exp => exp.isActive) || [];
@@ -86,19 +90,46 @@ export default function Landing() {
 
       {/* Footer */}
       <footer className="border-t mt-16">
-        <div className="max-w-7xl mx-auto px-4 py-8 text-center">
-          <p className="text-sm text-muted-foreground">
-            © 2024 Nashoba Valley Winery. All rights reserved.
-          </p>
-          <div className="mt-4">
-            <Button
-              variant="ghost"
-              size="sm"
-              asChild
-              data-testid="link-admin"
-            >
-              <a href="/api/login">Admin Login</a>
-            </Button>
+        <div className="max-w-7xl mx-auto px-4 py-8">
+          {footerLinks.length > 0 && (
+            <div className="flex flex-wrap justify-center gap-6 mb-6">
+              {footerLinks.sort((a, b) => a.displayOrder - b.displayOrder).map((link) => (
+                <a
+                  key={link.id}
+                  href={link.linkUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors"
+                  data-testid={`footer-link-${link.id}`}
+                >
+                  {link.iconUrl ? (
+                    <img 
+                      src={link.iconUrl} 
+                      alt={link.name}
+                      className="w-6 h-6 rounded object-cover"
+                    />
+                  ) : (
+                    <Link2 className="w-4 h-4" />
+                  )}
+                  <span className="text-sm">{link.name}</span>
+                </a>
+              ))}
+            </div>
+          )}
+          <div className="text-center">
+            <p className="text-sm text-muted-foreground">
+              © {new Date().getFullYear()} Nashoba Valley Winery. All rights reserved.
+            </p>
+            <div className="mt-4">
+              <Button
+                variant="ghost"
+                size="sm"
+                asChild
+                data-testid="link-admin"
+              >
+                <a href="/api/login">Admin Login</a>
+              </Button>
+            </div>
           </div>
         </div>
       </footer>

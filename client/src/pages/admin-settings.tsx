@@ -11,19 +11,29 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Loader2, Upload, X, Building2, Image } from "lucide-react";
-import type { SiteSettings, InsertSiteSettings } from "@shared/schema";
-import { insertSiteSettingsSchema } from "@shared/schema";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { Loader2, Upload, X, Building2, Image, Link2, Plus, Pencil, Trash2, GripVertical, ExternalLink } from "lucide-react";
+import type { SiteSettings, InsertSiteSettings, FooterLink, InsertFooterLink } from "@shared/schema";
+import { insertSiteSettingsSchema, insertFooterLinkSchema } from "@shared/schema";
 import { ObjectUploader } from "@/components/ObjectUploader";
 import type { UploadResult } from "@uppy/core";
+import { z } from "zod";
 
 export default function AdminSettings() {
   const { toast } = useToast();
   const [headerImageURL, setHeaderImageURL] = useState<string | null>(null);
   const [uploadingHeader, setUploadingHeader] = useState(false);
+  const [isFooterLinkDialogOpen, setIsFooterLinkDialogOpen] = useState(false);
+  const [editingFooterLink, setEditingFooterLink] = useState<FooterLink | null>(null);
+  const [deletingFooterLink, setDeletingFooterLink] = useState<FooterLink | null>(null);
 
   const { data: settings, isLoading } = useQuery<SiteSettings>({
     queryKey: ["/api/settings"],
+  });
+
+  const { data: footerLinks = [], isLoading: isLoadingFooterLinks } = useQuery<FooterLink[]>({
+    queryKey: ["/api/footer-links"],
   });
 
   const form = useForm<InsertSiteSettings>({
@@ -52,6 +62,21 @@ export default function AdminSettings() {
       companyPhone: "",
       companyEmail: "",
       companyWebsite: "",
+    },
+  });
+
+  const footerLinkFormSchema = insertFooterLinkSchema.extend({
+    name: z.string().min(1, "Link name is required"),
+    linkUrl: z.string().url("Please enter a valid URL"),
+  });
+
+  const footerLinkForm = useForm<InsertFooterLink>({
+    resolver: zodResolver(footerLinkFormSchema),
+    defaultValues: {
+      name: "",
+      iconUrl: "",
+      linkUrl: "",
+      displayOrder: 0,
     },
   });
 
@@ -96,8 +121,136 @@ export default function AdminSettings() {
     },
   });
 
+  const createFooterLinkMutation = useMutation({
+    mutationFn: async (data: InsertFooterLink) => {
+      await apiRequest("POST", "/api/footer-links", data);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/footer-links"] });
+      setIsFooterLinkDialogOpen(false);
+      footerLinkForm.reset();
+      toast({
+        title: "Link Created",
+        description: "Footer link has been created successfully",
+      });
+    },
+    onError: (error: Error) => {
+      if (isUnauthorizedError(error)) {
+        toast({
+          title: "Unauthorized",
+          description: "You are logged out. Logging in again...",
+          variant: "destructive",
+        });
+        setTimeout(() => {
+          window.location.href = "/api/login";
+        }, 500);
+        return;
+      }
+      toast({
+        title: "Creation Failed",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+  });
+
+  const updateFooterLinkMutation = useMutation({
+    mutationFn: async ({ id, data }: { id: string; data: Partial<InsertFooterLink> }) => {
+      await apiRequest("PUT", `/api/footer-links/${id}`, data);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/footer-links"] });
+      setIsFooterLinkDialogOpen(false);
+      setEditingFooterLink(null);
+      footerLinkForm.reset();
+      toast({
+        title: "Link Updated",
+        description: "Footer link has been updated successfully",
+      });
+    },
+    onError: (error: Error) => {
+      if (isUnauthorizedError(error)) {
+        toast({
+          title: "Unauthorized",
+          description: "You are logged out. Logging in again...",
+          variant: "destructive",
+        });
+        setTimeout(() => {
+          window.location.href = "/api/login";
+        }, 500);
+        return;
+      }
+      toast({
+        title: "Update Failed",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+  });
+
+  const deleteFooterLinkMutation = useMutation({
+    mutationFn: async (id: string) => {
+      await apiRequest("DELETE", `/api/footer-links/${id}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/footer-links"] });
+      setDeletingFooterLink(null);
+      toast({
+        title: "Link Deleted",
+        description: "Footer link has been deleted successfully",
+      });
+    },
+    onError: (error: Error) => {
+      if (isUnauthorizedError(error)) {
+        toast({
+          title: "Unauthorized",
+          description: "You are logged out. Logging in again...",
+          variant: "destructive",
+        });
+        setTimeout(() => {
+          window.location.href = "/api/login";
+        }, 500);
+        return;
+      }
+      toast({
+        title: "Deletion Failed",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+  });
+
   const onSubmit = (data: InsertSiteSettings) => {
     updateMutation.mutate(data);
+  };
+
+  const handleOpenFooterLinkDialog = (link?: FooterLink) => {
+    if (link) {
+      setEditingFooterLink(link);
+      footerLinkForm.reset({
+        name: link.name,
+        iconUrl: link.iconUrl || "",
+        linkUrl: link.linkUrl,
+        displayOrder: link.displayOrder,
+      });
+    } else {
+      setEditingFooterLink(null);
+      footerLinkForm.reset({
+        name: "",
+        iconUrl: "",
+        linkUrl: "",
+        displayOrder: footerLinks.length,
+      });
+    }
+    setIsFooterLinkDialogOpen(true);
+  };
+
+  const handleFooterLinkSubmit = (data: InsertFooterLink) => {
+    if (editingFooterLink) {
+      updateFooterLinkMutation.mutate({ id: editingFooterLink.id, data });
+    } else {
+      createFooterLinkMutation.mutate(data);
+    }
   };
 
   if (isLoading) {
@@ -113,24 +266,28 @@ export default function AdminSettings() {
       <div>
         <h1 className="font-serif text-3xl md:text-4xl font-semibold mb-2">Site Settings</h1>
         <p className="text-muted-foreground">
-          Manage your website's branding and company information
+          Manage your website's branding, company information, and footer links
         </p>
       </div>
 
-      <Form {...form}>
-        <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
-          <Tabs defaultValue="branding" className="space-y-6">
-            <TabsList>
-              <TabsTrigger value="branding" className="gap-2" data-testid="tab-branding">
-                <Image className="w-4 h-4" />
-                Branding
-              </TabsTrigger>
-              <TabsTrigger value="company" className="gap-2" data-testid="tab-company">
-                <Building2 className="w-4 h-4" />
-                Company Info
-              </TabsTrigger>
-            </TabsList>
+      <Tabs defaultValue="branding" className="space-y-6">
+        <TabsList>
+          <TabsTrigger value="branding" className="gap-2" data-testid="tab-branding">
+            <Image className="w-4 h-4" />
+            Branding
+          </TabsTrigger>
+          <TabsTrigger value="company" className="gap-2" data-testid="tab-company">
+            <Building2 className="w-4 h-4" />
+            Company Info
+          </TabsTrigger>
+          <TabsTrigger value="footer" className="gap-2" data-testid="tab-footer">
+            <Link2 className="w-4 h-4" />
+            Footer
+          </TabsTrigger>
+        </TabsList>
 
+        <Form {...form}>
+          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
             <TabsContent value="branding" className="space-y-6">
               <Card>
                 <CardHeader>
@@ -270,6 +427,23 @@ export default function AdminSettings() {
                   </div>
                 </CardContent>
               </Card>
+
+              <div className="flex justify-end gap-2">
+                <Button 
+                  type="submit" 
+                  disabled={updateMutation.isPending}
+                  data-testid="button-save-settings"
+                >
+                  {updateMutation.isPending ? (
+                    <>
+                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                      Saving...
+                    </>
+                  ) : (
+                    "Save Settings"
+                  )}
+                </Button>
+              </div>
             </TabsContent>
 
             <TabsContent value="company" className="space-y-6">
@@ -437,27 +611,289 @@ export default function AdminSettings() {
                   />
                 </CardContent>
               </Card>
-            </TabsContent>
-          </Tabs>
 
-          <div className="flex justify-end gap-2">
-            <Button 
-              type="submit" 
-              disabled={updateMutation.isPending}
-              data-testid="button-save-settings"
+              <div className="flex justify-end gap-2">
+                <Button 
+                  type="submit" 
+                  disabled={updateMutation.isPending}
+                  data-testid="button-save-company-settings"
+                >
+                  {updateMutation.isPending ? (
+                    <>
+                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                      Saving...
+                    </>
+                  ) : (
+                    "Save Settings"
+                  )}
+                </Button>
+              </div>
+            </TabsContent>
+          </form>
+        </Form>
+
+        <TabsContent value="footer" className="space-y-6">
+          <Card>
+            <CardHeader>
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <CardTitle>Footer Links</CardTitle>
+                  <CardDescription>
+                    Manage links that appear in the footer across all pages
+                  </CardDescription>
+                </div>
+                <Button 
+                  onClick={() => handleOpenFooterLinkDialog()}
+                  data-testid="button-add-footer-link"
+                >
+                  <Plus className="w-4 h-4 mr-2" />
+                  Add Link
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent>
+              {isLoadingFooterLinks ? (
+                <div className="flex items-center justify-center py-8">
+                  <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
+                </div>
+              ) : footerLinks.length === 0 ? (
+                <div className="text-center py-8 text-muted-foreground">
+                  <Link2 className="w-12 h-12 mx-auto mb-4 opacity-50" />
+                  <p>No footer links configured yet.</p>
+                  <p className="text-sm">Click "Add Link" to create your first footer link.</p>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {footerLinks.sort((a, b) => a.displayOrder - b.displayOrder).map((link) => (
+                    <div 
+                      key={link.id} 
+                      className="flex items-center gap-3 p-3 rounded-md border bg-card hover-elevate"
+                      data-testid={`footer-link-${link.id}`}
+                    >
+                      <GripVertical className="w-4 h-4 text-muted-foreground" />
+                      
+                      {link.iconUrl ? (
+                        <img 
+                          src={link.iconUrl} 
+                          alt={link.name}
+                          className="w-8 h-8 rounded object-cover"
+                        />
+                      ) : (
+                        <div className="w-8 h-8 rounded bg-muted flex items-center justify-center">
+                          <Link2 className="w-4 h-4 text-muted-foreground" />
+                        </div>
+                      )}
+                      
+                      <div className="flex-1 min-w-0">
+                        <p className="font-medium truncate">{link.name}</p>
+                        <a 
+                          href={link.linkUrl} 
+                          target="_blank" 
+                          rel="noopener noreferrer"
+                          className="text-sm text-muted-foreground hover:text-primary flex items-center gap-1 truncate"
+                        >
+                          {link.linkUrl}
+                          <ExternalLink className="w-3 h-3 flex-shrink-0" />
+                        </a>
+                      </div>
+                      
+                      <div className="flex items-center gap-1">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => handleOpenFooterLinkDialog(link)}
+                          data-testid={`button-edit-footer-link-${link.id}`}
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => setDeletingFooterLink(link)}
+                          data-testid={`button-delete-footer-link-${link.id}`}
+                        >
+                          <Trash2 className="w-4 h-4 text-destructive" />
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
+
+      <Dialog open={isFooterLinkDialogOpen} onOpenChange={(open) => {
+        if (!open) {
+          setIsFooterLinkDialogOpen(false);
+          setEditingFooterLink(null);
+          footerLinkForm.reset();
+        }
+      }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{editingFooterLink ? "Edit Footer Link" : "Add Footer Link"}</DialogTitle>
+            <DialogDescription>
+              {editingFooterLink 
+                ? "Update the details for this footer link" 
+                : "Create a new link that will appear in the site footer"}
+            </DialogDescription>
+          </DialogHeader>
+          <Form {...footerLinkForm}>
+            <form onSubmit={footerLinkForm.handleSubmit(handleFooterLinkSubmit)} className="space-y-4">
+              <FormField
+                control={footerLinkForm.control}
+                name="name"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Link Name *</FormLabel>
+                    <FormControl>
+                      <Input 
+                        placeholder="Facebook" 
+                        {...field}
+                        data-testid="input-footer-link-name"
+                      />
+                    </FormControl>
+                    <FormDescription>
+                      The text displayed for this link
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={footerLinkForm.control}
+                name="linkUrl"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Link URL *</FormLabel>
+                    <FormControl>
+                      <Input 
+                        type="url"
+                        placeholder="https://facebook.com/yourpage" 
+                        {...field}
+                        data-testid="input-footer-link-url"
+                      />
+                    </FormControl>
+                    <FormDescription>
+                      The destination URL when clicked
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={footerLinkForm.control}
+                name="iconUrl"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Icon/Thumbnail URL</FormLabel>
+                    <FormControl>
+                      <Input 
+                        type="url"
+                        placeholder="https://example.com/icon.png" 
+                        {...field}
+                        value={field.value || ""}
+                        data-testid="input-footer-link-icon"
+                      />
+                    </FormControl>
+                    <FormDescription>
+                      Optional icon or thumbnail image URL
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={footerLinkForm.control}
+                name="displayOrder"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Display Order</FormLabel>
+                    <FormControl>
+                      <Input 
+                        type="number"
+                        min="0"
+                        step="1"
+                        {...field}
+                        value={field.value ?? 0}
+                        onChange={(e) => field.onChange(parseInt(e.target.value) || 0)}
+                        data-testid="input-footer-link-order"
+                      />
+                    </FormControl>
+                    <FormDescription>
+                      Lower numbers appear first in the footer
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setIsFooterLinkDialogOpen(false);
+                    setEditingFooterLink(null);
+                    footerLinkForm.reset();
+                  }}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={createFooterLinkMutation.isPending || updateFooterLinkMutation.isPending}
+                  data-testid="button-save-footer-link"
+                >
+                  {(createFooterLinkMutation.isPending || updateFooterLinkMutation.isPending) ? (
+                    <>
+                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                      Saving...
+                    </>
+                  ) : editingFooterLink ? (
+                    "Update Link"
+                  ) : (
+                    "Add Link"
+                  )}
+                </Button>
+              </DialogFooter>
+            </form>
+          </Form>
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog open={!!deletingFooterLink} onOpenChange={(open) => !open && setDeletingFooterLink(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete Footer Link</AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to delete "{deletingFooterLink?.name}"? This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => deletingFooterLink && deleteFooterLinkMutation.mutate(deletingFooterLink.id)}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              data-testid="button-confirm-delete-footer-link"
             >
-              {updateMutation.isPending ? (
+              {deleteFooterLinkMutation.isPending ? (
                 <>
                   <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                  Saving...
+                  Deleting...
                 </>
               ) : (
-                "Save Settings"
+                "Delete"
               )}
-            </Button>
-          </div>
-        </form>
-      </Form>
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
